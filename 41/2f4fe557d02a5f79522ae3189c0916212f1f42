@@ -1,0 +1,40 @@
+cmd/mount/dir.go
+  h_923c208e183a7b 33
+cmd/mount/dir_attr_context_test.go
+  h_923c208e183a7b 1-78
+cmd/mount/file.go
+  h_923c208e183a7b 30,34,36-38,40-42
+cmd/mount/lookup_context_test.go
+  h_923c208e183a7b 1-174
+cmd/mount2/fs.go
+  h_923c208e183a7b 55-58,79-82,89-90,126,130
+cmd/mount2/lookup_context_test.go
+  h_923c208e183a7b 1-177
+vfs/dir.go
+  h_923c208e183a7b 636-639,665-669,673-681,688,700-704,764-767,787-789,883-891,913-922
+vfs/dir_mutex.go
+  h_923c208e183a7b 3,5
+vfs/file.go
+  h_923c208e183a7b 50,124,127-131,379-391,395-399,401,407-415,417-463,465,468,470,472-483,485,487,490-493,495,497,504-513,515,517,522,525-526,546-551,555-563,567,574,576,667-675,697-703,709,714-721,723
+vfs/file_context_test.go
+  h_923c208e183a7b 11-13,18,30,78-86,100,104-110,117-120,127-131,169-441
+vfs/vfscache/cache.go
+  h_923c208e183a7b 56-64,323-329,331-333,337,339-343,351-357,359-361,364-372,374
+vfs/vfscache/item.go
+  h_923c208e183a7b 60,409-417,640,1367-1375
+vfs/vfscommon/rw_mutex.go
+  h_923c208e183a7b 1-54
+vfs/vfscommon/rw_mutex_test.go
+  h_923c208e183a7b 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "412f4fe557d02a5f79522ae3189c0916212f1f42",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
