@@ -1,0 +1,38 @@
+cmd/mount/dir.go
+  h_923c208e183a7b 76-77
+cmd/mount/file.go
+  h_923c208e183a7b 28,30-33
+cmd/mount/fs.go
+  h_923c208e183a7b 81-82
+cmd/mount2/fs.go
+  h_923c208e183a7b 8,71-76,113-130,138-139
+cmd/mount2/node.go
+  h_923c208e183a7b 192-199,206-208
+vfs/dir.go
+  h_923c208e183a7b 4,35-36,61,68,439-445,461,484,536-540,549-553,590,594-596,607,747,776,779-787,856,858,866-869,898-902,913,918-920,930-932,1024,1035-1047,1103,1141,1163,1244,1270
+vfs/dir_context_test.go
+  h_923c208e183a7b 1-238
+vfs/dir_mutex.go
+  h_923c208e183a7b 1-44
+vfs/dir_mutex_test.go
+  h_923c208e183a7b 1-41
+vfs/file.go
+  h_923c208e183a7b 371-391,401-403,434
+vfs/file_context_test.go
+  h_923c208e183a7b 1-145
+vfs/rc.go
+  h_923c208e183a7b 96
+vfs/vfs.go
+  h_923c208e183a7b 249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "670b31341dafb975280223308f3bc1114e35ebe7",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
