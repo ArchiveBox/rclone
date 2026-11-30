@@ -1,0 +1,39 @@
+vfs/file_test.go
+  s_a90d1204e0ed5e::t_169f0d8a07b520 622-625,668-671
+  s_a90d1204e0ed5e::t_6e191504822074 8,10,19,565-621,626-667,672-707
+vfs/vfscache/item.go
+  s_a90d1204e0ed5e::t_57cbbd209ae205 74,215-217,541-545,654-657,732,789,844,1008,1021-1052,1058,1070,1135,1349,1420-1422
+  s_a90d1204e0ed5e::t_cd696d2ce7bbaa 1006-1007,1014-1020,1053-1057,1059-1069,1071-1073,1093,1128-1134,1136-1138,1344-1348,1350-1351
+vfs/read_write.go
+  s_a90d1204e0ed5e::t_b8fc3b1f0d37c1 270-274
+vfs/vfscache/cache.go
+  s_a90d1204e0ed5e::t_57cbbd209ae205 492,498-502
+  s_a90d1204e0ed5e::t_006a620ad025cf 483-485,491,493-494,496-497,503
+vfs/file.go
+  s_a90d1204e0ed5e::t_cbc1cbd7c61196 452-454,691-701,703-708
+vfs/vfscache/item_test.go
+  s_a90d1204e0ed5e::t_9c2bc091d2eb90 7,890,927,940,943-946,948,951-956,958-966,969-1001
+  s_a90d1204e0ed5e::t_57cbbd209ae205 873-889,891-926,928-939,941-942,947,949-950,957,967-968
+vfs/vfscache/cache_test.go
+  s_a90d1204e0ed5e::t_994dfc664c979b 574,624,748
+vfs/vfscache/writeback/writeback.go
+  s_a90d1204e0ed5e::t_441e25f8c94e99 71,313-351,418-423
+vfs/vfscache/writeback/writeback_test.go
+  s_a90d1204e0ed5e::t_1d61c5ae4a6bb7 785-867
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd4dd512226cd8d1c9918becf3555453337cbe78",
+  "prompts": {},
+  "sessions": {
+    "s_a90d1204e0ed5e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a07fb4-134a-7340-b7d7-ca6b3b9ea8df",
+        "model": "gpt-6-astra"
+      },
+      "human_author": null
+    }
+  }
+}
