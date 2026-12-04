@@ -1,0 +1,20 @@
+vfs/read_write.go
+  h_923c208e183a7b 4-5,28-33,268-270,287-291
+vfs/vfscache/downloaders/downloaders.go
+  h_923c208e183a7b 82,88-93,178,180-181,230,258-263,265-272,276,287-292,418-420,446,546,572,577,597,605,637-639
+vfs/vfscache/downloaders/downloaders_test.go
+  h_923c208e183a7b 13,175,198-267
+vfs/vfscommon/options.go
+  h_923c208e183a7b 128-132,215-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40a8b9c94c3acb2626936452a4e0cef33d94831a",
+  "prompts": {},
+  "humans": {
+    "h_923c208e183a7b": {
+      "author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
