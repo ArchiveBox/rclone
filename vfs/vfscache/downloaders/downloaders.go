@@ -247,19 +247,21 @@ func (dls *Downloaders) Download(r ranges.Range) (err error) {
 
 	dls.mu.Lock()
 
-	errChan := make(chan error)
-	waiter := waiter{
-		r:       r,
-		errChan: errChan,
-	}
-
 	err = dls._ensureDownloader(r)
 	if err != nil {
 		dls.mu.Unlock()
 		return err
 	}
 
-	dls.waiters = append(dls.waiters, waiter)
+	// A concurrent reader may have filled the range before we reached
+	// this queue. With no write left, no downloader is obliged to wake us.
+	if dls._rangeReady(r) {
+		dls.mu.Unlock()
+		return nil
+	}
+
+	errChan := make(chan error)
+	dls.waiters = append(dls.waiters, waiter{r: r, errChan: errChan})
 	dls.mu.Unlock()
 	return <-errChan
 }
@@ -376,6 +378,13 @@ func (dls *Downloaders) EnsureDownloader(r ranges.Range) (err error) {
 	return dls._ensureDownloader(r)
 }
 
+// _rangeReady also treats bytes outside a file that shrank as resolved.
+func (dls *Downloaders) _rangeReady(r ranges.Range) bool {
+	clipped := r
+	clipped.Clip(dls.src.Size())
+	return dls.item.HasRange(clipped) || dls.item.FindMissing(r).IsEmpty()
+}
+
 // _dispatchWaiters() sends any waiters which have completed back to
 // their callers.
 //
@@ -387,14 +396,7 @@ func (dls *Downloaders) _dispatchWaiters() {
 
 	newWaiters := dls.waiters[:0]
 	for _, waiter := range dls.waiters {
-		// Clip the size against the actual size in case it has shrunk
-		r := waiter.r
-		r.Clip(dls.src.Size())
-		// Wake the waiter if its data has arrived, or if there is nothing
-		// left to download for it. _ensureDownloader starts a downloader
-		// only when FindMissing is non empty, so a waiter with nothing
-		// missing would otherwise never be woken by anything.
-		if dls.item.HasRange(r) || dls.item.FindMissing(waiter.r).IsEmpty() {
+		if dls._rangeReady(waiter.r) {
 			waiter.errChan <- nil
 		} else {
 			newWaiters = append(newWaiters, waiter)
