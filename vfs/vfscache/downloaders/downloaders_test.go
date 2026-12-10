@@ -7,6 +7,7 @@ import (
 	"io"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	_ "github.com/rclone/rclone/backend/local"
@@ -116,6 +117,17 @@ func TestDownloaders(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, item.HasRange(r))
 		}
+	})
+
+	t.Run("DownloadAlreadyPresent", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			item, dls := newTest()
+			defer cancel(dls)
+			item.rs.Insert(ranges.Range{Pos: 0, Size: size})
+			start := time.Now()
+			require.NoError(t, dls.Download(ranges.Range{Pos: 100, Size: 250}))
+			assert.Zero(t, time.Since(start), "already available bytes should not wait for another write")
+		})
 	})
 
 	t.Run("EnsureDownloader", func(t *testing.T) {
