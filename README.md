@@ -4,10 +4,10 @@
   <a href="https://rclone.org"><img src="graphics/logo/logo_symbol/logo_symbol_color_128px.png" height="64" alt="rclone"></a>
 </p>
 
-<h1 align="center">rclone for ArchiveBox</h1>
+<h1 align="center">ArchiveBox/rclone</h1>
 
 <p align="center">
-  Faster access to individual files on large S3 and Backblaze B2 mounts.
+  A fork of <a href="https://rclone.org">rclone</a> with faster S3 directory lookups and fixes for concurrent reads and writes.
 </p>
 
 <p align="center">
@@ -17,50 +17,29 @@
   <a href="#benchmarks">Benchmarks</a>
 </p>
 
-[ArchiveBox](https://archivebox.io) saves web pages as HTML, screenshots, PDFs and other files.
-[rclone](https://rclone.org) lets ArchiveBox read those files from cloud storage through a local directory.
-
-**Opening one screenshot can mean listing thousands of domains.** ArchiveBox groups snapshots by date and domain.
-Even when ArchiveBox knows the full path, rclone may list every domain archived that day before it opens the file.
-Other requests for the same directory wait behind that listing.
-
-We forked rclone so a mount can **look up a known path directly**. With `--s3-directory-lookup`, one matching
-object key usually confirms that a directory exists. Browsing the directory still returns the full listing.
-
-If your application also opens known paths in large directories, adapt the [lookup pattern](#mount) to your layout.
-You can use the fork without ArchiveBox.
+- **S3 mounts** — Look up a file or directory by name without listing every entry in its parent directory.
+- **VFS cache** — Scan the disk cache faster at startup and serve byte ranges as soon as they’re cached.
+- **Concurrent writes** — Preserve pending writes when a delete fails and prevent an old upload from overwriting a newly renamed file.
+- **Transfers** — Detect truncated downloads after a reconnect and avoid repeating the AWS SDK’s S3 retries.
 
 ## Install
 
-**Linux x86-64** · [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3) · Pre-release
-
-Install FUSE 3 and check that your user can access `/dev/fuse`. The commands below install
-`archivebox-rclone` alongside your existing `rclone`.
+**Linux x86-64** · [v1.76.1-archivebox.4](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.4) · Pre-release
 
 ```sh
-(
-    set -eu
-    base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.3
-    tmp=$(mktemp -d)
-    trap 'rm -f "$tmp/rclone-linux-amd64" "$tmp/SHA256SUMS" && rmdir "$tmp"' EXIT
-    cd "$tmp"
-    curl -fLO "$base/rclone-linux-amd64"
-    curl -fLO "$base/SHA256SUMS"
-    sha256sum -c SHA256SUMS
-    install -Dm755 rclone-linux-amd64 "$HOME/.local/bin/archivebox-rclone"
-)
-export PATH="$HOME/.local/bin:$PATH"
-archivebox-rclone version
+curl -fsSL https://raw.githubusercontent.com/ArchiveBox/rclone/main/install.sh | sh
 ```
+
+The [installer](install.sh) verifies the download and installs `~/.local/bin/archivebox-rclone` alongside `rclone`.
 
 <details>
 <summary>Build from source with Go 1.26</summary>
 
 ```sh
-git clone --depth 1 --branch v1.76.1-archivebox.3 https://github.com/ArchiveBox/rclone.git
+git clone --depth 1 --branch v1.76.1-archivebox.4 https://github.com/ArchiveBox/rclone.git
 cd rclone
 mkdir -p "$HOME/.local/bin"
-go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.3" -o "$HOME/.local/bin/archivebox-rclone" .
+go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.4" -o "$HOME/.local/bin/archivebox-rclone" .
 export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
@@ -69,31 +48,23 @@ archivebox-rclone version
 
 ## Mount
 
-Use `archivebox-rclone config` to create an [S3 remote](https://rclone.org/s3/) named `archive`.
-For Backblaze B2, use the bucket's S3 endpoint.
-
-**Start read-only.** Replace `BUCKET/archive` with the prefix that contains `users/`.
-The pattern below matches ArchiveBox directories down to the snapshot ID.
+Install FUSE 3 and use `archivebox-rclone config` to create an [S3 remote](https://rclone.org/s3/) named `storage`.
+Replace `BUCKET` with your bucket name. For Backblaze B2, use the bucket’s S3 endpoint.
 
 ```sh
-mkdir -p "$HOME/archivebox-mount"
-archivebox-rclone mount archive:BUCKET/archive "$HOME/archivebox-mount" \
-    --read-only --vfs-links --vfs-cache-mode full --dir-cache-time 1h \
-    --s3-directory-lookup '^users(/[^/]+(/(snapshots|crawls)(/[0-9]{8}(/[^/]+(/[0-9a-f-]{32,36})?)?)?)?)?$'
+mkdir -p "$HOME/s3-mount"
+archivebox-rclone mount storage:BUCKET "$HOME/s3-mount" --read-only --vfs-cache-mode full
 ```
 
-Only enable directory lookup on stores that list keys in lexicographic order.
-To keep the pattern across mounts, set `directory_lookup` in the S3 remote's configuration.
-Omit both the flag and the setting to use standard listings.
+Direct lookups are automatic. Reading a directory still lists all its entries.
 
-- **Try it** — Open a saved file under `~/archivebox-mount` in another terminal. Press Ctrl-C to unmount.
-- **Enable captures** — Stop ArchiveBox and let uploads finish before switching mounts. Set [VFS cache limits](https://rclone.org/commands/rclone_mount/#vfs-file-caching) for your disk and remove `--read-only`.
-- **Docker** — Mount the archive at [`/data/archive`](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) and keep SQLite on local disk. If you use a managed Docker volume plugin, install the fork inside the plugin too.
+- **Read-write mounts** — Set [VFS cache limits](https://rclone.org/commands/rclone_mount/#vfs-file-caching) for your disk and remove `--read-only`. Let pending uploads finish before unmounting.
+- **Docker volume plugins** — Install the fork inside the plugin. The plugin runs its own copy of rclone.
 
 ## Patches
 
-The [ArchiveBox build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3) includes all eight changes proposed upstream and the additional patches below.
-[Compare with rclone v1.76.1](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...v1.76.1-archivebox.3)
+The [Linux build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.4) includes all eight changes proposed upstream and the additional patches below.
+[Compare with rclone v1.76.1](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...v1.76.1-archivebox.4)
 
 | Area | What changes | Upstream PR |
 | --- | --- | --- |
@@ -106,10 +77,10 @@ The [ArchiveBox build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1
 | Streaming uploads | Stops the upload when the file is removed. | [#10503](https://github.com/rclone/rclone/pull/10503) · Open |
 | Streaming renames | Keeps an old upload from overwriting a file renamed into its place. | [#10504](https://github.com/rclone/rclone/pull/10504) · Open |
 
-| ArchiveBox patch | What changes |
+| Additional patch | What changes |
 | --- | --- |
-| [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | Checks a directory prefix with a single matching key. |
-| [Shared prefixes](https://github.com/ArchiveBox/rclone/commit/e2dc3b51d) | Checks the exact directory and symlink when a sibling like `site.com.au` sorts before `site.com/`. |
+| [S3 lookups](https://github.com/ArchiveBox/rclone/commit/22be1a8b05ef413749a5b2aa36d4a4167844f9a7) | Resolves files, directories and symlinks across listing pages in any order. |
+| [Shared prefixes](https://github.com/ArchiveBox/rclone/commit/e2dc3b51d) | Distinguishes an exact match from longer names with the same prefix. |
 | [VFS statistics](https://github.com/ArchiveBox/rclone/commit/b09a32728) | Keeps other paths accessible while `vfs/stats` waits on a slow directory. |
 | [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Lets interrupted lookups stop waiting for metadata and cache locks. |
 | [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns cached bytes as soon as another downloader has filled the requested range. |
@@ -118,11 +89,13 @@ The [ArchiveBox build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1
 
 ## Benchmarks
 
-| B2 snapshot<br>First read of `htmltotext.txt` | [v1.75.2 + retry fix](https://github.com/ArchiveBox/rclone/commit/071991002a27cd84a4fe7263434d4e8017ff8c0d) | [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3)<br>`--s3-directory-lookup` | Speedup |
-| --- | ---: | ---: | ---: |
-| localnewsmatters.org · 2026-10-20 | 125.50 s | 0.56 s | 224× |
-| github.com · 2026-10-20 | 117.46 s | 0.58 s | 203× |
-| github.com · 2026-12-14 | 37.08 s | 0.47 s | 79× |
+**Open and read an uncached file by full path** · Backblaze B2 via S3 · Linux FUSE
+
+| Path through seven directories | [v1.75.2 + retry fix](https://github.com/ArchiveBox/rclone/commit/071991002a27cd84a4fe7263434d4e8017ff8c0d)<br>Single run | [v1.76.1-archivebox.4](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.4)<br>Median of 3 runs | Range | Speedup |
+| --- | ---: | ---: | ---: | ---: |
+| First file on a fresh mount · 32.2 KiB | 125.50 s | 1.28 s | 1.11–1.58 s | 98× |
+| Four parent directories in common · 18.2 KiB | 117.46 s | 0.47 s | 0.43–0.67 s | 250× |
+| One parent directory in common · 10.9 KiB | 37.08 s | 1.00 s | 0.96–1.18 s | 37× |
 
 | [VFS cache scan](https://github.com/rclone/rclone/pull/10207)<br>10,000 files in 100 directories | `filepath.Walk` | `filepath.WalkDir` |
 | --- | ---: | ---: |
@@ -132,4 +105,4 @@ The [ArchiveBox build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1
 - [Lookup cancellation](vfs/dir_context_test.go) — **145 µs** during an HTTP listing, **20 µs** waiting for a directory lock (median of 10 runs on macOS arm64).
 - [S3 retry exhaustion](https://github.com/rclone/rclone/pull/10509) — **2 → 1** SDK calls per failed `GetObject` (connection refused, `--low-level-retries 2`).
 
-[Upstream rclone](https://github.com/rclone/rclone) · [Documentation](https://rclone.org/docs/) · [License](COPYING)
+[Upstream rclone](https://github.com/rclone/rclone) · [Documentation](https://rclone.org/docs/) · [ArchiveBox storage setup](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) · [License](COPYING)
