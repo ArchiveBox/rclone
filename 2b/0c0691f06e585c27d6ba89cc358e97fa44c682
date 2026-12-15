@@ -1,0 +1,19 @@
+backend/s3/s3.go
+  s_aede334107d1c1::t_526e77640695b9 27,1194,2126,3139,3210,3354,4193,4208,4286,4339,4543
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b0c0691f06e585c27d6ba89cc358e97fa44c682",
+  "prompts": {},
+  "sessions": {
+    "s_aede334107d1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27305-d3d7-7381-88da-f001ac97ba6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
