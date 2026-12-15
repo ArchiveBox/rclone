@@ -2,7 +2,7 @@
 
 This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.76.1) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
 
-**Patches in [v1.76.1-archivebox.2](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.2)**
+**Patches in [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3)**
 
 | Change | Behavior | Upstream |
 | --- | --- | --- |
@@ -17,6 +17,8 @@ This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.7
 | [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | With `--s3-directory-lookup`, the VFS can confirm a directory from one matching key. Opening a snapshot avoids listing thousands of sibling domains under a shared directory lock. Full directory reads still list every entry. | Fork only |
 | [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Cancels interrupted directory lookups, attribute reads and waits for cache locks. | Fork only |
 | [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns immediately when the requested byte range is already cached. | Fork only |
+| [Shared prefixes](https://github.com/ArchiveBox/rclone/commit/e2dc3b51d) | Checks the exact directory and symlink when a sibling such as `site.com.au` sorts before `site.com/`. | Fork only |
+| [VFS statistics](https://github.com/ArchiveBox/rclone/commit/b09a32728) | Releases parent directory locks before counting children so a slow listing during `vfs/stats` leaves unrelated paths accessible. | Fork only |
 | [S3 file size](https://github.com/ArchiveBox/rclone/commit/2b0c0691f06e585c27d6ba89cc358e97fa44c682) | Synchronizes size updates from S3 reads with concurrent VFS range checks. | Fork only |
 | [Docker build](https://github.com/ArchiveBox/rclone/commit/b856bc3af) | Keeps temporary build cache files outside the source tree. | Fork only |
 
@@ -30,7 +32,7 @@ Install FUSE 3 and make sure your user can access `/dev/fuse`. These commands in
 
 ```sh
 set -eu
-base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.2
+base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.3
 tmp=$(mktemp -d)
 (
     cd "$tmp"
@@ -46,10 +48,10 @@ archivebox-rclone version
 To build from source with Go 1.26 instead, run the following in a fresh directory.
 
 ```sh
-git clone --depth 1 --branch v1.76.1-archivebox.2 https://github.com/ArchiveBox/rclone.git
+git clone --depth 1 --branch v1.76.1-archivebox.3 https://github.com/ArchiveBox/rclone.git
 cd rclone
 mkdir -p "$HOME/.local/bin"
-go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.2" -o "$HOME/.local/bin/archivebox-rclone" .
+go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.3" -o "$HOME/.local/bin/archivebox-rclone" .
 export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
