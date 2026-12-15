@@ -1,38 +1,48 @@
-# ArchiveBox/rclone
+<p align="center">
+  <a href="https://archivebox.io"><img src="https://archivebox.io/icon.png" height="64" alt="ArchiveBox"></a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://rclone.org"><img src="graphics/logo/logo_symbol/logo_symbol_color_128px.png" height="64" alt="rclone"></a>
+</p>
 
-This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.76.1) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
+<h1 align="center">rclone for ArchiveBox</h1>
 
-**Patches included in [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3)**
+<p align="center">
+  Faster access to individual files on large S3 and Backblaze B2 mounts.
+</p>
 
-| Change | Behavior | Upstream |
-| --- | --- | --- |
-| [#10080](https://github.com/rclone/rclone/pull/10080) | Prevents a file opened during removal from reappearing as a broken entry. | Open |
-| [#10127](https://github.com/rclone/rclone/pull/10127) | Reports premature end of input during chunked reads, including reopens. | Open |
-| [#10207](https://github.com/rclone/rclone/pull/10207) | Speeds up scanning the on-disk VFS cache at startup. | Open |
-| [#10501](https://github.com/rclone/rclone/pull/10501) | Preserves cached writes when file removal fails. | Open |
-| [#10502](https://github.com/rclone/rclone/pull/10502) | Protects renamed files when an old destination handle closes. | Open |
-| [#10503](https://github.com/rclone/rclone/pull/10503) | Stops streaming uploads when the file is removed. | Open |
-| [#10504](https://github.com/rclone/rclone/pull/10504) | Protects renamed files when a streaming destination handle closes. | Open |
-| [#10509](https://github.com/rclone/rclone/pull/10509) | Stops rclone from repeating a retry budget the AWS SDK already exhausted. | Open |
-| [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | With `--s3-directory-lookup`, the VFS can confirm a directory from one matching key. Opening a snapshot avoids listing thousands of sibling domains under a shared directory lock. Full directory reads still list every entry. | Fork only |
-| [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Cancels interrupted directory lookups, attribute reads and waits for cache locks. | Fork only |
-| [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns immediately when the requested byte range is already cached. | Fork only |
-| [Shared prefixes](https://github.com/ArchiveBox/rclone/commit/e2dc3b51d) | Checks the exact directory and symlink when a sibling such as `site.com.au` sorts before `site.com/`. | Fork only |
-| [VFS statistics](https://github.com/ArchiveBox/rclone/commit/b09a32728) | Releases parent directory locks before counting children so a slow listing during `vfs/stats` leaves unrelated paths accessible. | Fork only |
-| [S3 file size](https://github.com/ArchiveBox/rclone/commit/2b0c0691f06e585c27d6ba89cc358e97fa44c682) | Synchronizes size updates from S3 reads with concurrent VFS range checks. | Fork only |
-| [Docker build](https://github.com/ArchiveBox/rclone/commit/b856bc3af) | Keeps temporary build cache files outside the source tree. | Fork only |
+<p align="center">
+  <a href="#install">Install</a> &nbsp; · &nbsp;
+  <a href="#mount">Mount</a> &nbsp; · &nbsp;
+  <a href="#patches">Patches</a> &nbsp; · &nbsp;
+  <a href="#benchmarks">Benchmarks</a>
+</p>
 
-[Compare the full patch set with upstream](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...main).
+[ArchiveBox](https://archivebox.io) saves web pages as HTML, screenshots, PDFs and other files.
+[rclone](https://rclone.org) lets ArchiveBox read those files from cloud storage through a local directory.
 
-**Install on Linux x86-64**
+**Opening one screenshot can mean listing thousands of domains.** ArchiveBox groups snapshots by date and domain.
+Even when ArchiveBox knows the full path, rclone may list every domain archived that day before it opens the file.
+Other requests for the same directory wait behind that listing.
 
-Install FUSE 3 and make sure your user can access `/dev/fuse`. These commands install the fork alongside your current rclone.
+We forked rclone so a mount can **look up a known path directly**. With `--s3-directory-lookup`, one matching
+object key usually confirms that a directory exists. Browsing the directory still returns the full listing.
+
+If your application also opens known paths in large directories, adapt the [lookup pattern](#mount) to your layout.
+You can use the fork without ArchiveBox.
+
+## Install
+
+**Linux x86-64** · [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3) · Pre-release
+
+Install FUSE 3 and check that your user can access `/dev/fuse`. The commands below install
+`archivebox-rclone` alongside your existing `rclone`.
 
 ```sh
-set -eu
-base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.3
-tmp=$(mktemp -d)
 (
+    set -eu
+    base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.3
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/rclone-linux-amd64" "$tmp/SHA256SUMS" && rmdir "$tmp"' EXIT
     cd "$tmp"
     curl -fLO "$base/rclone-linux-amd64"
     curl -fLO "$base/SHA256SUMS"
@@ -43,7 +53,8 @@ export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
 
-To build from source with Go 1.26 instead, run the following in a fresh directory.
+<details>
+<summary>Build from source with Go 1.26</summary>
 
 ```sh
 git clone --depth 1 --branch v1.76.1-archivebox.3 https://github.com/ArchiveBox/rclone.git
@@ -54,9 +65,15 @@ export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
 
-**Mount an existing ArchiveBox archive**
+</details>
 
-Use `archivebox-rclone config` to create an [S3 remote](https://rclone.org/s3/) named `archive`. For Backblaze B2 select the S3 backend and use the bucket's S3 endpoint. Enable directory lookup only for stores that list keys in lexicographic order. The pattern below assumes the mounted prefix contains `users/`. Replace `BUCKET/archive` with your archive prefix and start with an empty mountpoint.
+## Mount
+
+Use `archivebox-rclone config` to create an [S3 remote](https://rclone.org/s3/) named `archive`.
+For Backblaze B2, use the bucket's S3 endpoint.
+
+**Start read-only.** Replace `BUCKET/archive` with the prefix that contains `users/`.
+The pattern below matches ArchiveBox directories down to the snapshot ID.
 
 ```sh
 mkdir -p "$HOME/archivebox-mount"
@@ -65,11 +82,41 @@ archivebox-rclone mount archive:BUCKET/archive "$HOME/archivebox-mount" \
     --s3-directory-lookup '^users(/[^/]+(/(snapshots|crawls)(/[0-9]{8}(/[^/]+(/[0-9a-f-]{32,36})?)?)?)?)?$'
 ```
 
-In a second terminal, open a known snapshot file and verify its contents. Stop the foreground mount with Ctrl-C. For capture, stop ArchiveBox before switching mounts, remove `--read-only`, and set cache limits for your disk. Follow [Setting Up Storage](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) for container permissions and bind mounts. Mount only the archive at `/data/archive` and keep SQLite local. A managed Docker volume plugin has its own binary. Installing the host CLI leaves that plugin unchanged.
+Only enable directory lookup on stores that list keys in lexicographic order.
+To keep the pattern across mounts, set `directory_lookup` in the S3 remote's configuration.
+Omit both the flag and the setting to use standard listings.
 
-Directory lookup is opt-in. You can also put the pattern in the S3 remote's `directory_lookup` setting. Remove the flag or setting and remount to restore standard listing behavior. Allow pending uploads to finish before unmounting.
+- **Try it** — Open a saved file under `~/archivebox-mount` in another terminal. Press Ctrl-C to unmount.
+- **Enable captures** — Stop ArchiveBox and let uploads finish before switching mounts. Set [VFS cache limits](https://rclone.org/commands/rclone_mount/#vfs-file-caching) for your disk and remove `--read-only`.
+- **Docker** — Mount the archive at [`/data/archive`](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) and keep SQLite on local disk. If you use a managed Docker volume plugin, install the fork inside the plugin too.
 
-**Benchmarks**
+## Patches
+
+The [ArchiveBox build](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3) includes all eight changes proposed upstream and the additional patches below.
+[Compare with rclone v1.76.1](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...v1.76.1-archivebox.3)
+
+| Area | What changes | Upstream PR |
+| --- | --- | --- |
+| S3 retries | Stops repeating a request once the AWS SDK has exhausted its retries. | [#10509](https://github.com/rclone/rclone/pull/10509) · Open |
+| Cache startup | Scans the saved cache without an extra file status lookup for each entry. | [#10207](https://github.com/rclone/rclone/pull/10207) · Open |
+| Chunked reads | Reports an error if a download ends early, even after reopening the file. | [#10127](https://github.com/rclone/rclone/pull/10127) · Open |
+| File removal | Keeps a concurrent open from bringing back a deleted file. | [#10080](https://github.com/rclone/rclone/pull/10080) · Open |
+| Cached writes | Preserves pending writes if remote deletion fails. | [#10501](https://github.com/rclone/rclone/pull/10501) · Open |
+| Renames | Protects the replacement file when an old destination handle closes. | [#10502](https://github.com/rclone/rclone/pull/10502) · Open |
+| Streaming uploads | Stops the upload when the file is removed. | [#10503](https://github.com/rclone/rclone/pull/10503) · Open |
+| Streaming renames | Keeps an old upload from overwriting a file renamed into its place. | [#10504](https://github.com/rclone/rclone/pull/10504) · Open |
+
+| ArchiveBox patch | What changes |
+| --- | --- |
+| [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | Checks a directory prefix with a single matching key. |
+| [Shared prefixes](https://github.com/ArchiveBox/rclone/commit/e2dc3b51d) | Checks the exact directory and symlink when a sibling like `site.com.au` sorts before `site.com/`. |
+| [VFS statistics](https://github.com/ArchiveBox/rclone/commit/b09a32728) | Keeps other paths accessible while `vfs/stats` waits on a slow directory. |
+| [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Lets interrupted lookups stop waiting for metadata and cache locks. |
+| [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns cached bytes as soon as another downloader has filled the requested range. |
+| [S3 file size](https://github.com/ArchiveBox/rclone/commit/2b0c0691f06e585c27d6ba89cc358e97fa44c682) | Synchronizes size updates with concurrent reads of cached ranges. |
+| [Docker build](https://github.com/ArchiveBox/rclone/commit/b856bc3af) | Keeps temporary build files outside the source tree. |
+
+## Benchmarks
 
 | B2 snapshot<br>First read of `htmltotext.txt` | [v1.75.2 + retry fix](https://github.com/ArchiveBox/rclone/commit/071991002a27cd84a4fe7263434d4e8017ff8c0d) | [v1.76.1-archivebox.3](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.3)<br>`--s3-directory-lookup` | Speedup |
 | --- | ---: | ---: | ---: |
