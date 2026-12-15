@@ -329,10 +329,22 @@ func (vfs *VFS) Stats() (out rc.Params) {
 		dirs  int
 		files int
 	)
-	vfs.root.walk(func(d *Dir) {
+	// A child may be waiting for a paginated remote listing. Holding its
+	// ancestors locked here would block unrelated lookups across the mount.
+	pending := []*Dir{vfs.root}
+	for len(pending) > 0 {
+		d := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		d.mu.RLock()
 		dirs++
 		files += len(d.items)
-	})
+		for _, node := range d.items {
+			if child, ok := node.(*Dir); ok {
+				pending = append(pending, child)
+			}
+		}
+		d.mu.RUnlock()
+	}
 	inf := make(rc.Params)
 	out["metadataCache"] = inf
 	inf["dirs"] = dirs

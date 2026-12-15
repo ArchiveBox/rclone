@@ -180,6 +180,34 @@ func TestDirForgetPath(t *testing.T) {
 	assert.Equal(t, 0, len(dir.items))
 }
 
+func TestDirStatsWhileChildBusy(t *testing.T) {
+	_, vfs, dir, _ := dirCreate(t)
+	root, err := vfs.Root()
+	require.NoError(t, err)
+
+	// A backend listing holds this lock until the last page arrives. Reading
+	// the mount statistics must leave unrelated lookups at the root usable.
+	dir.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		vfs.Stats()
+		close(done)
+	}()
+	select {
+	case <-done:
+		dir.mu.Unlock()
+		t.Fatal("stats skipped the busy child")
+	case <-time.After(100 * time.Millisecond):
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	child, err := root.StatContext(ctx, "dir")
+	dir.mu.Unlock()
+	<-done
+	require.NoError(t, err)
+	require.Same(t, dir, child)
+}
+
 func TestDirWalk(t *testing.T) {
 	r, vfs, _, file1 := dirCreate(t)
 
