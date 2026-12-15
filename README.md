@@ -1,209 +1,71 @@
-<!-- markdownlint-disable-next-line first-line-heading no-inline-html -->
-[<img src="https://rclone.org/img/logo_on_light__horizontal_color.svg" width="50%" alt="rclone logo">](https://rclone.org/#gh-light-mode-only)
-<!-- markdownlint-disable-next-line no-inline-html -->
-[<img src="https://rclone.org/img/logo_on_dark__horizontal_color.svg" width="50%" alt="rclone logo">](https://rclone.org/#gh-dark-mode-only)
+# ArchiveBox/rclone
 
-[Website](https://rclone.org) |
-[Documentation](https://rclone.org/docs/) |
-[Download](https://rclone.org/downloads/) |
-[Contributing](CONTRIBUTING.md) |
-[Changelog](https://rclone.org/changelog/) |
-[Installation](https://rclone.org/install/) |
-[Forum](https://forum.rclone.org/)
+This fork of [rclone v1.75.2](https://github.com/rclone/rclone/releases/tag/v1.75.2) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
 
-[![Build Status](https://github.com/rclone/rclone/workflows/build/badge.svg)](https://github.com/rclone/rclone/actions?query=workflow%3Abuild)
-[![Go Report Card](https://goreportcard.com/badge/github.com/rclone/rclone)](https://goreportcard.com/report/github.com/rclone/rclone)
-[![GoDoc](https://godoc.org/github.com/rclone/rclone?status.svg)](https://godoc.org/github.com/rclone/rclone)
-[![Docker Pulls](https://img.shields.io/docker/pulls/rclone/rclone)](https://hub.docker.com/r/rclone/rclone)
+**Patches in [v1.75.2-archivebox.2](https://github.com/ArchiveBox/rclone/releases/tag/v1.75.2-archivebox.2)**
 
-# Rclone
+| Change | Behavior | Upstream |
+| --- | --- | --- |
+| [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | With `--s3-directory-lookup`, the VFS can confirm a directory from one matching key. Opening a snapshot avoids listing thousands of sibling domains under a shared directory lock. Full directory reads still list every entry. | Fork only |
+| [S3 retry handling](https://github.com/ArchiveBox/rclone/commit/071991002) | Stops rclone from repeating a retry budget the AWS SDK already exhausted. Enabled automatically. | [#10509](https://github.com/rclone/rclone/pull/10509) open |
 
-Rclone *("rsync for cloud storage")* is a command-line program to sync files and
-directories to and from different cloud storage providers.
+On two fresh read-only mounts of the same B2 archive, three first reads took 125.50, 117.46 and 37.08 seconds with the retry patch alone. With directory lookup enabled they took 0.46, 0.62 and 0.55 seconds. Each file had the same SHA-256 on both mounts. Results depend on directory size and the provider.
 
-## Storage providers
+**Install on Linux x86-64**
 
-- 1Fichier [:page_facing_up:](https://rclone.org/fichier/)
-- Abrha Storage [:page_facing_up:](https://rclone.org/s3/#abrhastorage)
-- Akamai Netstorage [:page_facing_up:](https://rclone.org/netstorage/)
-- Alibaba Cloud (Aliyun) Object Storage System (OSS) [:page_facing_up:](https://rclone.org/s3/#alibaba-oss)
-- Amazon S3 [:page_facing_up:](https://rclone.org/s3/)
-- ArvanCloud Object Storage (AOS) [:page_facing_up:](https://rclone.org/s3/#arvan-cloud-object-storage-aos)
-- Autonomys Auto Drive [:page_facing_up:](https://rclone.org/s3/#autonomys)
-- Bizfly Cloud Simple Storage [:page_facing_up:](https://rclone.org/s3/#bizflycloud)
-- Backblaze B2 [:page_facing_up:](https://rclone.org/b2/)
-- Box [:page_facing_up:](https://rclone.org/box/)
-- Ceph [:page_facing_up:](https://rclone.org/s3/#ceph)
-- China Mobile Ecloud Elastic Object Storage (EOS) [:page_facing_up:](https://rclone.org/s3/#china-mobile-ecloud-eos)
-- Citrix ShareFile [:page_facing_up:](https://rclone.org/sharefile/)
-- Clever Cloud Cellar [:page_facing_up:](https://rclone.org/s3/#clever-cloud-cellar)
-- Cloudflare R2 [:page_facing_up:](https://rclone.org/s3/#cloudflare-r2)
-- Cloudinary [:page_facing_up:](https://rclone.org/cloudinary/)
-- Cubbit DS3 [:page_facing_up:](https://rclone.org/s3/#Cubbit)
-- DigitalOcean Spaces [:page_facing_up:](https://rclone.org/s3/#digitalocean-spaces)
-- Digi Storage [:page_facing_up:](https://rclone.org/koofr/#digi-storage)
-- dosya.dev [:page_facing_up:](https://rclone.org/dosya/)
-- Dreamhost [:page_facing_up:](https://rclone.org/s3/#dreamhost)
-- Drime [:page_facing_up:](https://rclone.org/s3/#drime)
-- Dropbox [:page_facing_up:](https://rclone.org/dropbox/)
-- Enterprise File Fabric [:page_facing_up:](https://rclone.org/filefabric/)
-- Exaba [:page_facing_up:](https://rclone.org/s3/#exaba)
-- Fastly Object Storage [:page_facing_up:](https://rclone.org/s3/#fastly)
-- Fastmail Files [:page_facing_up:](https://rclone.org/webdav/#fastmail-files)
-- FileLu [:page_facing_up:](https://rclone.org/filelu/)
-- Filen [:page_facing_up:](https://rclone.org/filen/)
-- Files.com [:page_facing_up:](https://rclone.org/filescom/)
-- FlashBlade [:page_facing_up:](https://rclone.org/s3/#pure-storage-flashblade)
-- FTP [:page_facing_up:](https://rclone.org/ftp/)
-- GoFile [:page_facing_up:](https://rclone.org/gofile/)
-- Google Cloud Storage [:page_facing_up:](https://rclone.org/googlecloudstorage/)
-- Google Drive [:page_facing_up:](https://rclone.org/drive/)
-- Google Photos [:page_facing_up:](https://rclone.org/googlephotos/)
-- HDFS (Hadoop Distributed Filesystem) [:page_facing_up:](https://rclone.org/hdfs/)
-- Hetzner Object Storage [:page_facing_up:](https://rclone.org/s3/#hetzner)
-- Hetzner Storage Box [:page_facing_up:](https://rclone.org/sftp/#hetzner-storage-box)
-- HiDrive [:page_facing_up:](https://rclone.org/hidrive/)
-- Hippius [:page_facing_up:](https://rclone.org/s3/#hippius)
-- Hitachi Content Platform (HCP) [:page_facing_up:](https://rclone.org/s3/#hcp)
-- HTTP [:page_facing_up:](https://rclone.org/http/)
-- Huawei Cloud Object Storage Service(OBS) [:page_facing_up:](https://rclone.org/s3/#huawei-obs)
-- Huawei Drive [:page_facing_up:](https://rclone.org/huaweidrive/)
-- iCloud Drive [:page_facing_up:](https://rclone.org/iclouddrive/)
-- ImageKit [:page_facing_up:](https://rclone.org/imagekit/)
-- Internet Archive [:page_facing_up:](https://rclone.org/internetarchive/)
-- Internxt [:page_facing_up:](https://rclone.org/internxt/)
-- Jottacloud [:page_facing_up:](https://rclone.org/jottacloud/)
-- IBM COS S3 [:page_facing_up:](https://rclone.org/s3/#ibm-cos-s3)
-- Impossible Cloud [:page_facing_up:](https://rclone.org/s3/#impossible-cloud)
-- Infomaniak Swiss Backup (S3) [:page_facing_up:](https://rclone.org/s3/#infomaniak)
-- Infomaniak Swiss Backup (Swift) [:page_facing_up:](https://rclone.org/swift/)
-- Intercolo Object Storage [:page_facing_up:](https://rclone.org/s3/#intercolo)
-- IONOS Cloud [:page_facing_up:](https://rclone.org/s3/#ionos)
-- kDrive [:page_facing_up:](https://rclone.org/kdrive/)
-- Koofr [:page_facing_up:](https://rclone.org/koofr/)
-- Leviia Next [:page_facing_up:](https://rclone.org/webdav/#leviia-next-and-siimply)
-- Leviia Object Storage [:page_facing_up:](https://rclone.org/s3/#leviia)
-- Liara Object Storage [:page_facing_up:](https://rclone.org/s3/#liara-object-storage)
-- Linkbox [:page_facing_up:](https://rclone.org/linkbox)
-- Linode Object Storage [:page_facing_up:](https://rclone.org/s3/#linode)
-- Magalu Object Storage [:page_facing_up:](https://rclone.org/s3/#magalu)
-- Mail.ru Cloud [:page_facing_up:](https://rclone.org/mailru/)
-- Memset Memstore [:page_facing_up:](https://rclone.org/swift/)
-- MEGA [:page_facing_up:](https://rclone.org/mega/)
-- MEGA S4 Object Storage [:page_facing_up:](https://rclone.org/s3/#mega)
-- Memory [:page_facing_up:](https://rclone.org/memory/)
-- Microsoft Azure Blob Storage [:page_facing_up:](https://rclone.org/azureblob/)
-- Microsoft Azure Files Storage [:page_facing_up:](https://rclone.org/azurefiles/)
-- Microsoft OneDrive [:page_facing_up:](https://rclone.org/onedrive/)
-- Minio [:page_facing_up:](https://rclone.org/s3/#minio)
-- Neon Object Storage [:page_facing_up:](https://rclone.org/s3/#neon)
-- Nextcloud [:page_facing_up:](https://rclone.org/webdav/#nextcloud)
-- Blomp Cloud Storage [:page_facing_up:](https://rclone.org/swift/)
-- OpenDrive [:page_facing_up:](https://rclone.org/opendrive/)
-- OpenStack Swift [:page_facing_up:](https://rclone.org/swift/)
-- Oracle Cloud Storage [:page_facing_up:](https://rclone.org/swift/)
-- Oracle Object Storage [:page_facing_up:](https://rclone.org/oracleobjectstorage/)
-- Outscale [:page_facing_up:](https://rclone.org/s3/#outscale)
-- OVHcloud Object Storage (Swift) [:page_facing_up:](https://rclone.org/swift/)
-- OVHcloud Object Storage (S3-compatible) [:page_facing_up:](https://rclone.org/s3/#ovhcloud)
-- ownCloud [:page_facing_up:](https://rclone.org/webdav/#owncloud)
-- pCloud [:page_facing_up:](https://rclone.org/pcloud/)
-- Petabox [:page_facing_up:](https://rclone.org/s3/#petabox)
-- PikPak [:page_facing_up:](https://rclone.org/pikpak/)
-- Pixeldrain [:page_facing_up:](https://rclone.org/pixeldrain/)
-- premiumize.me [:page_facing_up:](https://rclone.org/premiumizeme/)
-- put.io [:page_facing_up:](https://rclone.org/putio/)
-- Proton Drive [:page_facing_up:](https://rclone.org/protondrive/)
-- QingStor [:page_facing_up:](https://rclone.org/qingstor/)
-- Qiniu Cloud Object Storage (Kodo) [:page_facing_up:](https://rclone.org/s3/#qiniu)
-- Rabata Cloud Storage [:page_facing_up:](https://rclone.org/s3/#Rabata)
-- Quatrix [:page_facing_up:](https://rclone.org/quatrix/)
-- Rackspace Cloud Files [:page_facing_up:](https://rclone.org/swift/)
-- RackCorp Object Storage [:page_facing_up:](https://rclone.org/s3/#RackCorp)
-- RelAix.Storage [:page_facing_up:](https://rclone.org/s3/#relaix)
-- rsync.net [:page_facing_up:](https://rclone.org/sftp/#rsync-net)
-- Scaleway [:page_facing_up:](https://rclone.org/s3/#scaleway)
-- Scality (RING / ARTESCA) [:page_facing_up:](https://rclone.org/s3/#scality)
-- Seafile [:page_facing_up:](https://rclone.org/seafile/)
-- Seagate Lyve Cloud [:page_facing_up:](https://rclone.org/s3/#lyve)
-- SeaweedFS [:page_facing_up:](https://rclone.org/s3/#seaweedfs)
-- Selectel Object Storage [:page_facing_up:](https://rclone.org/s3/#selectel)
-- Servercore Object Storage [:page_facing_up:](https://rclone.org/s3/#servercore)
-- SFTP [:page_facing_up:](https://rclone.org/sftp/)
-- Shade [:page_facing_up:](https://rclone.org/shade/)
-- Siimply by Leviia [:page_facing_up:](https://rclone.org/webdav/#leviia-next-and-siimply)
-- SMB / CIFS [:page_facing_up:](https://rclone.org/smb/)
-- Spectra Logic [:page_facing_up:](https://rclone.org/s3/#spectralogic)
-- Storj [:page_facing_up:](https://rclone.org/storj/)
-- SugarSync [:page_facing_up:](https://rclone.org/sugarsync/)
-- Synology C2 Object Storage [:page_facing_up:](https://rclone.org/s3/#synology-c2)
-- Tencent Cloud Object Storage (COS) [:page_facing_up:](https://rclone.org/s3/#tencent-cos)
-- Uloz.to [:page_facing_up:](https://rclone.org/ulozto/)
-- US3 Object Storage [:page_facing_up:](https://rclone.org/s3/#us3)
-- Wasabi [:page_facing_up:](https://rclone.org/s3/#wasabi)
-- WebDAV [:page_facing_up:](https://rclone.org/webdav/)
-- Yandex Disk [:page_facing_up:](https://rclone.org/yandex/)
-- Zadara Object Storage [:page_facing_up:](https://rclone.org/s3/#zadara)
-- Zero Services (ZERO-Z3) [:page_facing_up:](https://rclone.org/s3/#zero-z3)
-- Zoho WorkDrive [:page_facing_up:](https://rclone.org/zoho/)
-- Zata.ai [:page_facing_up:](https://rclone.org/s3/#Zata)
-- The local filesystem [:page_facing_up:](https://rclone.org/local/)
+Install FUSE 3 and make sure your user can access `/dev/fuse`. These commands install the fork alongside your current rclone.
 
-Please see [the full list of all storage providers and their features](https://rclone.org/overview/)
+```sh
+set -eu
+base=https://github.com/ArchiveBox/rclone/releases/download/v1.75.2-archivebox.2
+tmp=$(mktemp -d)
+(
+    cd "$tmp"
+    curl -fLO "$base/rclone-linux-amd64"
+    curl -fLO "$base/SHA256SUMS"
+    sha256sum -c SHA256SUMS
+    install -Dm755 rclone-linux-amd64 "$HOME/.local/bin/archivebox-rclone"
+)
+export PATH="$HOME/.local/bin:$PATH"
+archivebox-rclone version
+```
 
-### Virtual storage providers
+To build from source with Go 1.26 instead, run the following in a fresh directory.
 
-These backends adapt or modify other storage providers
+```sh
+git clone --depth 1 --branch v1.75.2-archivebox.2 https://github.com/ArchiveBox/rclone.git
+cd rclone
+mkdir -p "$HOME/.local/bin"
+go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.75.2-archivebox.2" -o "$HOME/.local/bin/archivebox-rclone" .
+export PATH="$HOME/.local/bin:$PATH"
+archivebox-rclone version
+```
 
-- Alias: rename existing remotes [:page_facing_up:](https://rclone.org/alias/)
-- Archive: read archive files [:page_facing_up:](https://rclone.org/archive/)
-- Cache: cache remotes (DEPRECATED) [:page_facing_up:](https://rclone.org/cache/)
-- Chunker: split large files [:page_facing_up:](https://rclone.org/chunker/)
-- Combine: combine multiple remotes into a directory tree [:page_facing_up:](https://rclone.org/combine/)
-- Compress: compress files [:page_facing_up:](https://rclone.org/compress/)
-- Crypt: encrypt files [:page_facing_up:](https://rclone.org/crypt/)
-- Hasher: hash files [:page_facing_up:](https://rclone.org/hasher/)
-- Union: join multiple remotes to work together [:page_facing_up:](https://rclone.org/union/)
+**Mount an existing ArchiveBox archive**
 
-## Features
+Use `archivebox-rclone config` to create an [S3 remote](https://rclone.org/s3/) named `archive`. For Backblaze B2 select the S3 backend and use the bucket's S3 endpoint. Enable directory lookup only for stores that list keys in lexicographic order. The pattern below assumes the mounted prefix contains `users/`. Replace `BUCKET/archive` with your archive prefix and start with an empty mountpoint.
 
-- MD5/SHA-1 hashes checked at all times for file integrity
-- Timestamps preserved on files
-- Partial syncs supported on a whole file basis
-- [Copy](https://rclone.org/commands/rclone_copy/) mode to just copy new/changed
-  files
-- [Sync](https://rclone.org/commands/rclone_sync/) (one way) mode to make a directory
-  identical
-- [Bisync](https://rclone.org/bisync/) (two way) to keep two directories in sync
-  bidirectionally
-- [Check](https://rclone.org/commands/rclone_check/) mode to check for file hash
-  equality
-- Can sync to and from network, e.g. two different cloud accounts
-- Optional large file chunking ([Chunker](https://rclone.org/chunker/))
-- Optional transparent compression ([Compress](https://rclone.org/compress/))
-- Optional encryption ([Crypt](https://rclone.org/crypt/))
-- Optional FUSE mount ([rclone mount](https://rclone.org/commands/rclone_mount/))
-- Multi-threaded downloads to local disk
-- Can [serve](https://rclone.org/commands/rclone_serve/) local or remote files
-  over HTTP/WebDAV/FTP/SFTP/DLNA
+```sh
+mkdir -p "$HOME/archivebox-mount"
+archivebox-rclone mount archive:BUCKET/archive "$HOME/archivebox-mount" \
+    --read-only --vfs-links --vfs-cache-mode full --dir-cache-time 1h \
+    --s3-directory-lookup '^users(/[^/]+(/(snapshots|crawls)(/[0-9]{8}(/[^/]+(/[0-9a-f-]{32,36})?)?)?)?)?$'
+```
 
-## Installation & documentation
+In a second terminal, open a known snapshot file and verify its contents. Stop the foreground mount with Ctrl-C. For capture, stop ArchiveBox before switching mounts, remove `--read-only`, and set cache limits for your disk. Follow [Setting Up Storage](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) for container permissions and bind mounts. Mount only the archive at `/data/archive` and keep SQLite local. A managed Docker volume plugin has its own binary. Installing the host CLI leaves that plugin unchanged.
 
-Please see the [rclone website](https://rclone.org/) for:
+Directory lookup is opt-in. You can also put the pattern in the S3 remote's `directory_lookup` setting. Remove the flag or setting and remount to restore standard listing behavior. Allow pending uploads to finish before unmounting.
 
-- [Installation](https://rclone.org/install/)
-- [Documentation & configuration](https://rclone.org/docs/)
-- [Changelog](https://rclone.org/changelog/)
-- [FAQ](https://rclone.org/faq/)
-- [Storage providers](https://rclone.org/overview/)
-- [Forum](https://forum.rclone.org/)
-- ...and more
+**Other upstream work**
 
-## Downloads
+As of December 15, 2026, all eight upstream PRs are open. The seven below are separate from this build. None have been merged or closed without merging.
 
-- <https://rclone.org/downloads/>
+- [#10080](https://github.com/rclone/rclone/pull/10080) prevents removed files from reappearing as broken entries.
+- [#10127](https://github.com/rclone/rclone/pull/10127) reports premature end of input during chunked reads.
+- [#10207](https://github.com/rclone/rclone/pull/10207) speeds up scanning the saved VFS cache at startup.
+- [#10501](https://github.com/rclone/rclone/pull/10501) preserves cached writes when removal fails.
+- [#10502](https://github.com/rclone/rclone/pull/10502) protects renamed files when old destination handles close.
+- [#10503](https://github.com/rclone/rclone/pull/10503) stops streaming uploads after deletion.
+- [#10504](https://github.com/rclone/rclone/pull/10504) protects renamed files when streaming destination handles close.
 
-## License
-
-This is free software under the terms of the MIT license (check the
-[COPYING file](/COPYING) included in this package).
+[Upstream rclone](https://github.com/rclone/rclone) · [Documentation](https://rclone.org/docs/) · [License](COPYING)
