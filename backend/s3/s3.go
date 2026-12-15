@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -1223,7 +1224,7 @@ type Object struct {
 	remote       string            // The remote path
 	md5          string            // md5sum of the object
 	crc32c       *string           // FULL_OBJECT CRC32C as hex, "" if none, nil if not read yet
-	bytes        int64             // size of the object
+	bytes        atomic.Int64      // Open refreshes the size while VFS downloaders check cached ranges.
 	lastModified time.Time         // Last modified
 	meta         map[string]string // The object metadata if known - may be nil - with lower case keys
 	mimeType     string            // MimeType of object - may be ""
@@ -2173,7 +2174,7 @@ func (f *Fs) newObjectWithInfo(ctx context.Context, remote string, info *types.O
 			o.lastModified = *info.LastModified
 		}
 		o.setMD5FromEtag(deref(info.ETag))
-		o.bytes = deref(info.Size)
+		o.bytes.Store(deref(info.Size))
 		o.storageClass = stringClone(string(info.StorageClass))
 		o.versionID = stringClonePointer(versionID)
 		// If is delete marker, show that metadata has been read as there is none to read
@@ -3187,7 +3188,7 @@ func (f *Fs) copy(ctx context.Context, req *s3.CopyObjectInput, dstBucket, dstPa
 		}
 	}
 
-	if src.bytes >= int64(f.opt.CopyCutoff) {
+	if src.Size() >= int64(f.opt.CopyCutoff) {
 		return f.copyMultipart(ctx, req, dstBucket, dstPath, srcBucket, srcPath, src)
 	}
 	return f.pacer.Call(func() (bool, error) {
@@ -3262,7 +3263,7 @@ func (f *Fs) copyMultipart(ctx context.Context, copyReq *s3.CopyObjectInput, dst
 		})
 	})()
 
-	srcSize := src.bytes
+	srcSize := src.Size()
 	partSize := int64(f.opt.CopyCutoff)
 	numParts := (srcSize-1)/partSize + 1
 
@@ -3406,7 +3407,7 @@ func (f *Fs) Copy(ctx context.Context, src fs.Object, remote string) (fs.Object,
 	// an object with identical content.
 	if f.opt.NoHeadObject {
 		if dstObject, ok := dstObj.(*Object); ok {
-			dstObject.bytes = srcObj.bytes
+			dstObject.bytes.Store(srcObj.Size())
 			dstObject.md5 = srcObj.md5
 		}
 	}
@@ -4267,7 +4268,7 @@ func (o *Object) Hash(ctx context.Context, t hash.Type) (string, error) {
 		return "", hash.ErrUnsupported
 	}
 	// If decompressing, erase the hash
-	if o.bytes < 0 {
+	if o.Size() < 0 {
 		return "", nil
 	}
 	if t == hash.CRC32C {
@@ -4293,7 +4294,7 @@ func (o *Object) getCRC32C(ctx context.Context) (string, error) {
 		}
 		o.setMetaData(resp)
 		// If decompressing, erase the hash
-		if o.bytes < 0 {
+		if o.Size() < 0 {
 			return "", nil
 		}
 	}
@@ -4302,7 +4303,7 @@ func (o *Object) getCRC32C(ctx context.Context) (string, error) {
 
 // Size returns the size of an object in bytes
 func (o *Object) Size() int64 {
-	return o.bytes
+	return o.bytes.Load()
 }
 
 func (o *Object) headObject(ctx context.Context) (resp *s3.HeadObjectOutput, err error) {
@@ -4396,7 +4397,7 @@ func (o *Object) setMetaData(resp *s3.HeadObjectOutput) {
 	// Ignore missing Content-Length assuming it is 0
 	// Some versions of ceph do this due their apache proxies
 	if resp.ContentLength != nil {
-		o.bytes = *resp.ContentLength
+		o.bytes.Store(*resp.ContentLength)
 	}
 	o.setMD5FromEtag(deref(resp.ETag))
 	o.setCRC32C(resp.ChecksumCRC32C, resp.ChecksumType)
@@ -4450,7 +4451,7 @@ func (o *Object) setMetaData(resp *s3.HeadObjectOutput) {
 
 	// If decompressing then size and md5sum are unknown
 	if o.fs.opt.Decompress && deref(o.contentEncoding) == "gzip" {
-		o.bytes = -1
+		o.bytes.Store(-1)
 		o.md5 = ""
 	}
 }
@@ -4657,7 +4658,7 @@ func (o *Object) Open(ctx context.Context, options ...fs.OpenOption) (in io.Read
 	// if err != nil {
 	// 	return nil, err
 	// }
-	fs.FixRangeOption(options, o.bytes)
+	fs.FixRangeOption(options, o.Size())
 
 	var APIOptions []func(*middleware.Stack) error
 
