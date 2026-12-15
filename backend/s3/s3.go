@@ -1992,22 +1992,45 @@ func (f *Fs) LookupDir(ctx context.Context, remote string) (fs.Directory, error)
 		return nil, nil
 	}
 	bucket, key := f.split(remote)
-	var first string
-	err := f.list(ctx, listOpt{
-		bucket: bucket, directory: key, prefix: f.rootDirectory,
-		findFile: true, recurse: true, firstOnly: true, noSkipMarkers: true,
-	}, func(name string, _ *types.Object, _ *string, _ bool) error {
-		first = name
-		return errEndList
-	})
+	firstKey := func(prefix string) (string, error) {
+		var first string
+		err := f.list(ctx, listOpt{
+			bucket: bucket, directory: prefix, prefix: f.rootDirectory,
+			findFile: true, recurse: true, firstOnly: true, noSkipMarkers: true,
+		}, func(name string, _ *types.Object, _ *string, _ bool) error {
+			first = name
+			return errEndList
+		})
+		return first, err
+	}
+	first, err := firstKey(key)
 	if err != nil {
 		return nil, err
 	}
 	if first == "" {
 		return nil, fs.ErrorDirNotFound
 	}
-	if !strings.HasPrefix(first, remote+"/") {
+	if first == remote || first == remote+fs.LinkSuffix {
 		return nil, nil
+	}
+	if !strings.HasPrefix(first, remote+"/") {
+		// A sibling such as site.com.au sorts before site.com/. Check for
+		// a shadowed symlink, then probe the exact directory prefix instead
+		// of falling back to listing every domain under the parent.
+		link, err := firstKey(key + fs.LinkSuffix)
+		if err != nil || link == remote+fs.LinkSuffix {
+			return nil, err
+		}
+		child, err := firstKey(key + "/")
+		if err != nil {
+			return nil, err
+		}
+		if child == "" {
+			return nil, fs.ErrorDirNotFound
+		}
+		if !strings.HasPrefix(child, remote+"/") {
+			return nil, nil
+		}
 	}
 	return fs.NewDir(remote, time.Time{}).SetSize(0), nil
 }
