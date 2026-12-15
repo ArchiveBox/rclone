@@ -1,0 +1,21 @@
+README.md
+  s_aede334107d1c1::t_2b16668ac922d0 7,10,20-23,27,30,33-34,39,42,51-52,55-56,59,61-62,66-67,80,82-83,92-98,108
+install.sh
+  s_aede334107d1c1::t_470636a688f4a0 1-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cf247fa89a381fa7e79e751021fae577beec5915",
+  "prompts": {},
+  "sessions": {
+    "s_aede334107d1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27305-d3d7-7381-88da-f001ac97ba6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
