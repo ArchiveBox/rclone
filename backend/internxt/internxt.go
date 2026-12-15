@@ -54,8 +54,7 @@ func (f *Fs) shouldRetry(ctx context.Context, err error) (bool, error) {
 	if fserrors.ContextError(ctx, &err) {
 		return false, err
 	}
-	var httpErr *sdkerrors.HTTPError
-	if errors.As(err, &httpErr) {
+	if httpErr, ok := errors.AsType[*sdkerrors.HTTPError](err); ok {
 		switch httpErr.StatusCode() {
 		case 401:
 			if !f.authFailed {
@@ -103,6 +102,11 @@ func init() {
 			Sensitive: true,
 			Hide:      fs.OptionHideBoth,
 		}, {
+			Name:      rclone_config.ConfigToken,
+			Help:      "OAuth Access Token as a JSON blob - set automatically.",
+			Sensitive: true,
+			Hide:      fs.OptionHideBoth,
+		}, {
 			Name:     "skip_hash_validation",
 			Default:  true,
 			Advanced: true,
@@ -132,6 +136,16 @@ func init() {
 				encoder.EncodeRightPeriod |
 				encoder.EncodeDot |
 				encoder.EncodeCrLf,
+		}, {
+			Name:      "2fa_code",
+			Help:      "Two-factor authentication code used during setup - set automatically.",
+			Sensitive: true,
+			Hide:      fs.OptionHideBoth,
+		}, {
+			Name:      "bucket",
+			Help:      "Bucket ID - set automatically.",
+			Sensitive: true,
+			Hide:      fs.OptionHideBoth,
 		}},
 	})
 }
@@ -164,7 +178,7 @@ func Config(ctx context.Context, name string, m configmap.Mapper, configIn fs.Co
 		}
 
 		if loginResp.TFA {
-			return fs.ConfigInput("2fa", "config_2fa", "Two-factor authentication code")
+			return fs.ConfigInputSensitive("2fa", "config_2fa", "Two-factor authentication code")
 		}
 
 		// No 2FA required, do login directly
@@ -1209,8 +1223,7 @@ func (o *Object) Update(ctx context.Context, in io.Reader, src fs.ObjectInfo, op
 		err := o.f.pacer.Call(func() (bool, error) {
 			err := files.DeleteFile(ctx, o.f.cfg, backupUUID)
 			if err != nil {
-				var httpErr *sdkerrors.HTTPError
-				if errors.As(err, &httpErr) {
+				if httpErr, ok := errors.AsType[*sdkerrors.HTTPError](err); ok {
 					// Treat 404 (Not Found) and 204 (No Content) as success
 					switch httpErr.StatusCode() {
 					case 404, 204:
@@ -1276,8 +1289,7 @@ func isEmptyFileLimitError(err error) bool {
 // fileTooLargeError extracts the SDK's FileTooLargeError from a wrapped error
 // chain, returning it (or nil) so callers can branch on the size limit.
 func fileTooLargeError(err error) *sdkerrors.FileTooLargeError {
-	var tooLarge *sdkerrors.FileTooLargeError
-	if errors.As(err, &tooLarge) {
+	if tooLarge, ok := errors.AsType[*sdkerrors.FileTooLargeError](err); ok {
 		return tooLarge
 	}
 	return nil
