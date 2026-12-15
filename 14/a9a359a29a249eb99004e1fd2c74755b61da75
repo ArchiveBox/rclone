@@ -1,0 +1,47 @@
+cmd/mount/file.go
+  s_aede334107d1c1::t_3bac1fb0017caf 138-139
+fs/operations/operations.go
+  s_aede334107d1c1::t_2683a1775e806f 1251,1254-1256,1259-1274,1287-1295,1306,1312
+fs/operations/operations_test.go
+  s_aede334107d1c1::t_7a776adfe11a55 2494-2556
+vfs/dir.go
+  s_aede334107d1c1::t_34b977725d2d15 1293-1321,1325,1335
+vfs/file.go
+  s_aede334107d1c1::t_924f64e8005324 54,63,224-226,229,244-306,321-340,342-344,380-387,395-401,536-538,629,633,636-639,709-713,760-794,806-816,819-832,835-855,861-863,869-874,1018-1029,1101-1103,1106-1113,1116
+vfs/file_test.go
+  s_aede334107d1c1::t_b5d8d839cb87f0 8,10,19,441-967
+vfs/read_write.go
+  s_aede334107d1c1::t_e2379c32d0663f 101-104,269-273
+vfs/vfscache/cache.go
+  s_aede334107d1c1::t_f02aba392150e1 483-485,491-494,496-503
+vfs/vfscache/cache_test.go
+  s_aede334107d1c1::t_4212d929ba47e2 574,624,748
+vfs/vfscache/item.go
+  s_aede334107d1c1::t_ec22fe14de21eb 74,215-217,541-545,654-657,732,789,844,1006-1008,1014-1073,1093,1128-1138,1344-1351,1420-1422
+vfs/vfscache/item_test.go
+  s_aede334107d1c1::t_5d0b11168d1ba8 7,873-1000
+vfs/vfscache/writeback/writeback.go
+  s_aede334107d1c1::t_616c04cf21ae36 71,313-351,418-423
+vfs/vfscache/writeback/writeback_test.go
+  s_aede334107d1c1::t_d03c819d27d537 785-867
+vfs/write.go
+  s_aede334107d1c1::t_74108be93cb701 31-33,238-241,246-288,290-291,307-308,341-342,347,357,370-371,379
+vfs/write_test.go
+  s_aede334107d1c1::t_6192d669b594d8 8,508-725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14a9a359a29a249eb99004e1fd2c74755b61da75",
+  "prompts": {},
+  "sessions": {
+    "s_aede334107d1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27305-d3d7-7381-88da-f001ac97ba6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}

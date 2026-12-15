@@ -1,0 +1,31 @@
+cmd/serve/http/http_test.go
+  s_72f587e2a5f524::t_37c28840386a06 18,23-24,603-632
+fs/chunkedreader/sequential.go
+  s_10bc94d001be49::t_d0bb488b887879 20,36,95,222-224
+fs/chunkedreader/sequential_real_test.go
+  s_72f587e2a5f524::t_32cc0522ee5a77 7-9,14,18,20,34-43,47,54,56,58,60,62-64,66-68,70-72,74,80-82,84-93,95-108,110-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "da82b81e16a36499c1866d123a7154cd998bd229",
+  "prompts": {},
+  "sessions": {
+    "s_10bc94d001be49": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a11f62-2c55-7051-a677-585a21b42fb4",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    },
+    "s_72f587e2a5f524": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a15077-039d-7e83-83ea-3c4cefb8cf3d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
