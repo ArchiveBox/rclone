@@ -9,7 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -633,6 +633,42 @@ func (c *Cache) KickCleaner() {
 	c.mu.Unlock()
 }
 
+// Take the map snapshot under the cache lock, then sample each item once.
+// Sorting live items used to take two item locks per comparison while every
+// FUSE attribute request waited for the global cache lock.
+type cacheEntry struct {
+	name  string
+	item  *Item
+	atime time.Time
+	size  int64
+	inUse bool
+	dirty bool
+}
+
+func (c *Cache) entries() []cacheEntry {
+	c.mu.Lock()
+	entries := make([]cacheEntry, 0, len(c.item))
+	for name, item := range c.item {
+		entries = append(entries, cacheEntry{name: name, item: item})
+	}
+	c.mu.Unlock()
+	for i := range entries {
+		e := &entries[i]
+		item := e.item
+		item.mu.Lock()
+		e.atime = item.info.ATime
+		e.size = item.info.Rs.Size()
+		e.dirty = item.info.Dirty
+		e.inUse = item.opens != 0 || e.dirty
+		item.mu.Unlock()
+	}
+	return entries
+}
+
+func oldestFirst(a, b cacheEntry) int {
+	return a.atime.Compare(b.atime)
+}
+
 // removeNotInUse removes items not in use with a possible maxAge cutoff
 // called with cache mutex locked and up-to-date c.used (as we update it directly here)
 func (c *Cache) removeNotInUse(item *Item, maxAge time.Duration, emptyOnly bool) {
@@ -651,6 +687,8 @@ func (c *Cache) removeNotInUse(item *Item, maxAge time.Duration, emptyOnly bool)
 
 // Retry failed resets during purgeClean()
 func (c *Cache) retryFailedResets() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	// Some items may have failed to reset because there was not enough space
 	// for saving the cache item's metadata.  Redo the Reset()'s here now that
 	// we may have some available space.
@@ -675,28 +713,23 @@ func (c *Cache) retryFailedResets() {
 
 // Remove cache files that are not dirty until the quota is satisfied
 func (c *Cache) purgeClean() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	if c.quotasOK() {
 		return
 	}
-
-	var items Items
-
-	// Make a slice of clean cache files
-	for _, item := range c.item {
-		if !item.IsDirty() {
-			items = append(items, item)
+	entries := c.entries()
+	slices.SortFunc(entries, oldestFirst)
+	for _, e := range entries {
+		if e.dirty {
+			continue
 		}
-	}
-
-	sort.Sort(items)
-
-	// Reset items until the quota is OK
-	for _, item := range items {
 		if c.quotasOK() {
 			break
+		}
+		c.mu.Lock()
+		item := e.item
+		if c.item[e.name] != item {
+			c.mu.Unlock()
+			continue
 		}
 		resetResult, spaceFreed, err := item.Reset()
 		// The item space might be freed even if we get an error after the cache file is removed
@@ -710,27 +743,46 @@ func (c *Cache) purgeClean() {
 			fs.Errorf(c.fremote, "vfs cache purgeClean item.Reset %s reset failed, err = %v, freed %d bytes", item.GetName(), err, spaceFreed)
 			c.errItems[item.name] = err
 		}
+		c.mu.Unlock()
 	}
 
 	// Reset outOfSpace without checking whether we have reduced cache space below the quota.
 	// This allows some files to reduce their pendingAccesses count to allow them to be reset
 	// in the next iteration of the purge cleaner loop.
 
+	c.mu.Lock()
 	c.outOfSpace = false
 	c.cond.Broadcast()
+	c.mu.Unlock()
 }
 
 // purgeOld gets rid of any files that are over age
 func (c *Cache) purgeOld(maxAge time.Duration) {
+	cutoff := time.Now().Add(-maxAge)
+	for _, e := range c.entries() {
+		if !e.inUse && (maxAge == 0 || !e.atime.After(cutoff)) {
+			c.evict(e, maxAge, false)
+		}
+	}
+	c.checkSpace()
+}
+
+// A rename, replacement or new writer may have arrived since the snapshot.
+// Recheck identity here and let RemoveNotInUse recheck live item state.
+func (c *Cache) evict(e cacheEntry, maxAge time.Duration, emptyOnly bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// cutoff := time.Now().Add(-maxAge)
-	for _, item := range c.item {
-		c.removeNotInUse(item, maxAge, false)
+	if c.item[e.name] == e.item {
+		c.removeNotInUse(e.item, maxAge, emptyOnly)
 	}
+}
+
+func (c *Cache) checkSpace() {
 	if c.quotasOK() {
+		c.mu.Lock()
 		c.outOfSpace = false
 		c.cond.Broadcast()
+		c.mu.Unlock()
 	}
 }
 
@@ -749,15 +801,17 @@ func (c *Cache) purgeEmptyDirs(dir string, leaveRoot bool) {
 
 // updateUsed updates c.used so it is accurate
 func (c *Cache) updateUsed() (used int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	return c.updateUsedFrom(c.entries())
+}
 
-	newUsed := int64(0)
-	for _, item := range c.item {
-		newUsed += item.getDiskSize()
+func (c *Cache) updateUsedFrom(entries []cacheEntry) (used int64) {
+	for _, e := range entries {
+		used += e.size
 	}
-	c.used = newUsed
-	return newUsed
+	c.mu.Lock()
+	c.used = used
+	c.mu.Unlock()
+	return used
 }
 
 // Check the available space for a disk is in limits.
@@ -787,10 +841,12 @@ func (c *Cache) maxSizeQuotaOK() bool {
 }
 
 // Check the available quotas for a disk is in limits.
-//
-// must be called with mu held.
+// Do not hold the map lock across a filesystem space query.
 func (c *Cache) quotasOK() bool {
-	return c.maxSizeQuotaOK() && c.minFreeSpaceQuotaOK()
+	c.mu.Lock()
+	ok := c.maxSizeQuotaOK()
+	c.mu.Unlock()
+	return ok && c.minFreeSpaceQuotaOK()
 }
 
 // Return true if any quotas set
@@ -801,34 +857,25 @@ func (c *Cache) haveQuotas() bool {
 // Remove clean cache files that are not open until the total space
 // is reduced below quota starting from the oldest first
 func (c *Cache) purgeOverQuota() {
-	c.updateUsed()
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
+	entries := c.entries()
+	c.updateUsedFrom(entries)
 	if c.quotasOK() {
 		return
 	}
-
-	var items Items
-
-	// Make a slice of unused files
-	for _, item := range c.item {
-		if !item.inUse() {
-			items = append(items, item)
+	slices.SortFunc(entries, oldestFirst)
+	// Once enough space is free we only purge empty entries. Checking
+	// statfs again for every surviving file can take seconds on large caches.
+	emptyOnly := false
+	for _, e := range entries {
+		if e.inUse || (emptyOnly && e.size != 0) {
+			continue
+		}
+		c.evict(e, 0, emptyOnly)
+		if !emptyOnly {
+			emptyOnly = c.quotasOK()
 		}
 	}
-
-	sort.Sort(items)
-
-	// Remove items until the quota is OK
-	for _, item := range items {
-		c.removeNotInUse(item, 0, c.quotasOK())
-	}
-	if c.quotasOK() {
-		c.outOfSpace = false
-		c.cond.Broadcast()
-	}
+	c.checkSpace()
 }
 
 // clean empties the cache of stuff if it can
@@ -870,13 +917,8 @@ func (c *Cache) clean(kicked bool) {
 	// Stats
 	c.mu.Lock()
 	newItems, newUsed := len(c.item), fs.SizeSuffix(c.used)
-	totalInUse := 0
-	for _, item := range c.item {
-		if item.inUse() {
-			totalInUse++
-		}
-	}
 	c.mu.Unlock()
+	totalInUse := c.TotalInUse()
 	uploadsInProgress, uploadsQueued := c.writeback.Stats()
 
 	stats := fmt.Sprintf("objects %d (was %d) in use %d, to upload %d, uploading %d, total size %v (was %v)",
@@ -915,10 +957,8 @@ func (c *Cache) cleaner(ctx context.Context) {
 
 // TotalInUse returns the number of items in the cache which are InUse
 func (c *Cache) TotalInUse() (n int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, item := range c.item {
-		if item.inUse() {
+	for _, e := range c.entries() {
+		if e.inUse {
 			n++
 		}
 	}

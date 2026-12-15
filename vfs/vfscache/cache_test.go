@@ -813,3 +813,33 @@ func TestCacheQueueSetExpiry(t *testing.T) {
 	err := c.QueueSetExpiry(123123, time.Now(), 0)
 	assert.Equal(t, writeback.ErrorIDNotFound, err)
 }
+
+// Waiting for one item's disk accounting must not stop FUSE attributes
+// for unrelated files. Hold the same item lock used during local writes.
+func TestCachePurgeIndependentAttributes(t *testing.T) {
+	_, c := newTestCache(t)
+	busy := c.Item("busy")
+	other := c.Item("other")
+	itemWrite(t, other, "waiting for upload")
+	c.opt.CacheMaxSize = 1
+	busy.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		c.purgeOverQuota()
+		close(done)
+	}()
+	select {
+	case <-done:
+		busy.mu.Unlock()
+		t.Fatal("quota pass did not account for the busy item")
+	case <-time.After(100 * time.Millisecond):
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, err := c.DirtyItemContext(ctx, "other")
+	busy.mu.Unlock()
+	<-done
+	require.NoError(t, other.Close(nil))
+	require.NoError(t, err)
+	require.Same(t, other, got)
+}
