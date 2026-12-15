@@ -844,7 +844,7 @@ func TestDirectoryLookup(t *testing.T) {
 	fstest.Initialise()
 	ctx := context.Background()
 	root := t.TempDir()
-	for _, file := range []string{"one/file", "two/file", "three/file", "plain", "alias.rclonelink"} {
+	for _, file := range []string{"one/file", "two/file", "three/file", "plain", "alias.rclonelink", "two.com/file", "alias-old/file"} {
 		name := filepath.Join(root, "bucket", "prefix", file)
 		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0700))
 		require.NoError(t, os.WriteFile(name, []byte(file), 0600))
@@ -871,7 +871,7 @@ func TestDirectoryLookup(t *testing.T) {
 	require.NoError(t, err)
 	items, err := dir.ReadDirAll()
 	require.NoError(t, err)
-	require.Len(t, items, 5)
+	require.Len(t, items, 7)
 	dir.ForgetAll()
 	link, err := mount.Stat("alias")
 	require.NoError(t, err)
@@ -880,6 +880,7 @@ func TestDirectoryLookup(t *testing.T) {
 	// A longer sibling with this prefix must not turn a miss into a hit.
 	_, err = mount.Stat("th")
 	require.ErrorIs(t, err, vfs.ENOENT)
+	require.Equal(t, 1, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
 	dir.ForgetAll()
 	file, err := mount.Stat("plain")
 	require.NoError(t, err)
