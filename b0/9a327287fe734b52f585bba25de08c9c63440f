@@ -1,0 +1,21 @@
+vfs/dir_test.go
+  s_aede334107d1c1::t_0cd02ee8f137ad 183-210
+vfs/vfs.go
+  s_aede334107d1c1::t_0f950cc2ba1519 332-338,341-347
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b09a327287fe734b52f585bba25de08c9c63440f",
+  "prompts": {},
+  "sessions": {
+    "s_aede334107d1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27305-d3d7-7381-88da-f001ac97ba6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
