@@ -1,6 +1,7 @@
 package vfs
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/dirtree"
+	"github.com/rclone/rclone/fs/filter"
 	"github.com/rclone/rclone/fs/list"
 	"github.com/rclone/rclone/fs/log"
 	"github.com/rclone/rclone/fs/object"
@@ -35,9 +37,10 @@ type Dir struct {
 	parent  *Dir         // parent, nil for root
 	path    string
 	entry   fs.Directory
-	read    time.Time         // time directory entry last read
-	items   map[string]Node   // directory entries - can be empty but not nil
-	virtual map[string]vState // virtual directory entries - may be nil
+	lookups map[string]time.Time // individual directory hits, never a complete listing
+	read    time.Time            // time directory entry last read
+	items   map[string]Node      // directory entries - can be empty but not nil
+	virtual map[string]vState    // virtual directory entries - may be nil
 
 	modTimeMu sync.Mutex // protects the following - leaf lock: take no other locks while holding it
 	modTime   time.Time
@@ -240,6 +243,7 @@ func (d *Dir) ForgetAll() (hasVirtual bool) {
 	if !hasVirtual {
 		d.read = time.Time{}
 		d.items = make(map[string]Node)
+		d.lookups = nil
 		d.cleanupTimer.Stop()
 	} else {
 		d.cleanupTimer.Reset(time.Duration(d.vfs.Opt.DirCacheTime * 2))
@@ -266,6 +270,7 @@ func (d *Dir) invalidateDir(absPath string) {
 	node := d.vfs.root.cachedNode(absPath)
 	if dir, ok := node.(*Dir); ok {
 		dir.mu.Lock()
+		dir.lookups = nil
 		if !dir.read.IsZero() {
 			fs.Debugf(dir.path, "invalidating directory cache")
 			dir.read = time.Time{}
@@ -407,6 +412,7 @@ func (d *Dir) rename(newParent *Dir, fsDir fs.Directory) {
 	d.path = fsDir.Remote()
 	newPath := d.path
 	d.read = time.Time{}
+	d.lookups = nil
 	d.mu.Unlock()
 
 	// Rename any remaining items in the tree that we couldn't forget
@@ -438,6 +444,7 @@ func name(p string) string {
 func (d *Dir) addObject(node Node) {
 	d.mu.Lock()
 	leaf := node.Name()
+	delete(d.lookups, leaf)
 	d.items[leaf] = node
 	if d.virtual == nil {
 		d.virtual = make(map[string]vState)
@@ -501,6 +508,7 @@ func (d *Dir) AddVirtual(leaf string, size int64, isDir bool) {
 // from a remote directory listing.
 func (d *Dir) delObject(leaf string) {
 	d.mu.Lock()
+	delete(d.lookups, leaf)
 	delete(d.items, leaf)
 	if d.virtual == nil {
 		d.virtual = make(map[string]vState)
@@ -727,6 +735,7 @@ func (mv manageVirtuals) end(d *Dir) {
 // set the last read time - must be called with the lock held
 func (d *Dir) _readDirFromEntries(entries fs.DirEntries, dirTree dirtree.DirTree, when time.Time) error {
 	var err error
+	d.lookups = nil
 	mv := d._newManageVirtuals()
 	for _, entry := range entries {
 		name := path.Base(entry.Remote())
@@ -864,6 +873,52 @@ func (d *Dir) statMetadata(leaf, baseLeaf string) (metaNode Node, err error) {
 	return f, nil
 }
 
+// A positive lookup can populate one child without marking its siblings
+// absent. Keep the full listing for filters, virtual edits and ambiguous names.
+// Like _readDir, this runs with the parent lock held.
+func (d *Dir) _lookupDir(leaf string) (Node, error) {
+	backend, ok := d.f.(interface {
+		LookupDir(context.Context, string) (fs.Directory, error)
+	})
+	if !ok || (d.virtual[leaf] != vOK && d.virtual[leaf] != vAddDir) || d.vfs.Opt.CaseInsensitive || d.vfs.Opt.BlockNormDupes ||
+		!filter.GetConfig(d.vfs.ctx).InActive() || sanitize.Leaf(leaf) != nil {
+		return nil, nil
+	}
+	child, isDir := d.items[leaf].(*Dir)
+	if !isDir && d.items[leaf] != nil {
+		return nil, nil
+	}
+	if isDir && time.Since(d.lookups[leaf]) < time.Duration(d.vfs.Opt.DirCacheTime) {
+		return child, nil
+	}
+	entry, err := backend.LookupDir(d.vfs.ctx, path.Join(d.path, leaf))
+	if err == fs.ErrorDirNotFound {
+		// An empty virtual directory can still be waiting for its first upload.
+		// Preserve normalization and metadata lookups for ambiguous misses.
+		if isDir && d.virtual[leaf] == vAddDir && !d.f.Features().CanHaveEmptyDirectories {
+			return child, nil
+		}
+		if !isDir && d.vfs.Opt.MetadataExtension == "" && strings.IndexFunc(leaf, func(r rune) bool { return r >= 128 }) < 0 {
+			return nil, ENOENT
+		}
+		return nil, nil
+	}
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	d._deleteVirtual(leaf)
+	if !isDir {
+		child = newDir(d.vfs, d.f, d, entry)
+		d.items[leaf] = child
+	}
+	if d.lookups == nil {
+		d.lookups = make(map[string]time.Time)
+	}
+	d.lookups[leaf] = time.Now()
+	d.cleanupTimer.Reset(time.Duration(d.vfs.Opt.DirCacheTime * 2))
+	return child, nil
+}
+
 // stat a single item in the directory
 //
 // returns ENOENT if not found.
@@ -871,6 +926,12 @@ func (d *Dir) statMetadata(leaf, baseLeaf string) (metaNode Node, err error) {
 // contains files with names that differ only by case.
 func (d *Dir) stat(leaf string) (Node, error) {
 	d.mu.Lock()
+	if _, stale := d._age(time.Now()); stale {
+		if node, err := d._lookupDir(leaf); node != nil || err != nil {
+			d.mu.Unlock()
+			return node, err
+		}
+	}
 	err := d._readDir()
 	if err != nil {
 		d.mu.Unlock()

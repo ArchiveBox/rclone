@@ -591,6 +591,10 @@ This is usually set to a CloudFront CDN URL as AWS S3 offers
 cheaper egress for data downloaded through the CloudFront network.`,
 			Advanced: true,
 		}, {
+			Name:     "directory_lookup",
+			Help:     "Regular expression for single-key VFS directory lookups on lexically ordered S3 stores",
+			Advanced: true,
+		}, {
 			Name:     "directory_markers",
 			Default:  false,
 			Advanced: true,
@@ -1153,6 +1157,7 @@ type Options struct {
 	Enc                         encoder.MultiEncoder `config:"encoding"`
 	DisableHTTP2                bool                 `config:"disable_http2"`
 	DownloadURL                 string               `config:"download_url"`
+	DirectoryLookup             string               `config:"directory_lookup"`
 	DirectoryMarkers            bool                 `config:"directory_markers"`
 	UseMultipartEtag            fs.Tristate          `config:"use_multipart_etag"`
 	UsePresignedRequest         bool                 `config:"use_presigned_request"`
@@ -1204,6 +1209,8 @@ type Fs struct {
 	versioningMu   sync.Mutex
 	versioning     fs.Tristate // if set bucket is using versions
 	warnCompressed sync.Once   // warn once about compressed files
+
+	directoryLookup *regexp.Regexp
 }
 
 // Object describes a s3 object
@@ -1912,6 +1919,12 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
 		srv:     srv,
 		srvRest: rest.NewClient(fshttp.NewClient(ctx)),
 	}
+	if opt.DirectoryLookup != "" {
+		f.directoryLookup, err = regexp.Compile(opt.DirectoryLookup)
+		if err != nil {
+			return nil, fmt.Errorf("s3: --s3-directory-lookup: %w", err)
+		}
+	}
 	if opt.ServerSideEncryption == "aws:kms" || opt.SSECustomerAlgorithm != "" {
 		// From: https://docs.aws.amazon.com/AmazonS3/latest/API/RESTCommonResponseHeaders.html
 		//
@@ -2019,6 +2032,34 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
 		}
 	}
 	return f, nil
+}
+
+// LookupDir probes the first matching key on lexically ordered S3 stores.
+// An exact object and its .rclonelink representation both sort before
+// "name/". Leave files, ambiguous prefixes and collisions to normal listing.
+func (f *Fs) LookupDir(ctx context.Context, remote string) (fs.Directory, error) {
+	if f.directoryLookup == nil || f.rootBucket == "" || f.opt.Versions || f.opt.VersionAt.IsSet() || !f.directoryLookup.MatchString(remote) {
+		return nil, nil
+	}
+	bucket, key := f.split(remote)
+	var first string
+	err := f.list(ctx, listOpt{
+		bucket: bucket, directory: key, prefix: f.rootDirectory,
+		findFile: true, recurse: true, firstOnly: true, noSkipMarkers: true,
+	}, func(name string, _ *types.Object, _ *string, _ bool) error {
+		first = name
+		return errEndList
+	})
+	if err != nil {
+		return nil, err
+	}
+	if first == "" {
+		return nil, fs.ErrorDirNotFound
+	}
+	if !strings.HasPrefix(first, remote+"/") {
+		return nil, nil
+	}
+	return fs.NewDir(remote, time.Time{}).SetSize(0), nil
 }
 
 // hasChildren reports whether the directory dir contains any objects.
@@ -2503,6 +2544,7 @@ var errEndList = errors.New("end list")
 
 // list options
 type listOpt struct {
+	firstOnly     bool    // only need evidence of one child
 	bucket        string  // bucket to list
 	directory     string  // directory with bucket
 	prefix        string  // prefix to remove from listing
@@ -2554,6 +2596,11 @@ func (f *Fs) list(ctx context.Context, opt listOpt, fn listFn) error {
 		Delimiter: delimiter,
 		Prefix:    &opt.directory,
 		MaxKeys:   &f.opt.ListChunk,
+	}
+	if opt.firstOnly {
+		// Stopping at the first callback still downloads and parses an entire
+		// page. A one-key recursive LIST avoids collapsing an entire subtree.
+		req.MaxKeys = aws.Int32(1)
 	}
 	if opt.restoreStatus {
 		req.OptionalObjectAttributes = []types.OptionalObjectAttributes{types.OptionalObjectAttributesRestoreStatus}

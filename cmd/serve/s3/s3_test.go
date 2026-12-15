@@ -837,3 +837,60 @@ func TestRc(t *testing.T) {
 		"vfs_cache_mode": "off",
 	})
 }
+
+// A lookup through a wide prefix must not materialize all its siblings,
+// or convince a subsequent readdir that the partial result is complete.
+func TestDirectoryLookup(t *testing.T) {
+	fstest.Initialise()
+	ctx := context.Background()
+	root := t.TempDir()
+	for _, file := range []string{"one/file", "two/file", "three/file", "plain", "alias.rclonelink"} {
+		name := filepath.Join(root, "bucket", "prefix", file)
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0700))
+		require.NoError(t, os.WriteFile(name, []byte(file), 0600))
+	}
+	local, err := fs.NewFs(ctx, root)
+	require.NoError(t, err)
+	url, id, secret, server := serveS3(t, local)
+	defer func() { assert.NoError(t, server.Shutdown()) }()
+	remote, err := fs.NewFs(ctx, fmt.Sprintf(":s3,provider=Rclone,endpoint='%s',access_key_id='%s',secret_access_key='%s',directory_lookup='^[a-z]+$':bucket/prefix/", url, id, secret))
+	require.NoError(t, err)
+	opt := vfscommon.Opt
+	opt.CaseInsensitive = false
+	opt.Links = true
+	mount := vfs.New(ctx, remote, &opt)
+	defer mount.Shutdown()
+	node, err := mount.Stat("two")
+	require.NoError(t, err)
+	require.True(t, node.IsDir())
+	require.Equal(t, 2, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+	again, err := mount.Stat("two")
+	require.NoError(t, err)
+	require.Same(t, node, again)
+	dir, err := mount.Root()
+	require.NoError(t, err)
+	items, err := dir.ReadDirAll()
+	require.NoError(t, err)
+	require.Len(t, items, 5)
+	dir.ForgetAll()
+	link, err := mount.Stat("alias")
+	require.NoError(t, err)
+	require.True(t, link.(*vfs.File).IsSymlink())
+	dir.ForgetAll()
+	// A longer sibling with this prefix must not turn a miss into a hit.
+	_, err = mount.Stat("th")
+	require.ErrorIs(t, err, vfs.ENOENT)
+	dir.ForgetAll()
+	file, err := mount.Stat("plain")
+	require.NoError(t, err)
+	require.False(t, file.IsDir())
+	dir.ForgetAll()
+	_, err = mount.Stat("missing")
+	require.ErrorIs(t, err, vfs.ENOENT)
+	require.Equal(t, 1, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+	dir.AddVirtual("pending", 0, true)
+	pending, err := mount.Stat("pending")
+	require.NoError(t, err)
+	require.True(t, pending.IsDir())
+	require.Equal(t, 2, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+}
