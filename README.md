@@ -2,7 +2,7 @@
 
 This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.76.1) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
 
-**Patches in [v1.76.1-archivebox.1](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.1)**
+**Patches in [v1.76.1-archivebox.2](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.2)**
 
 | Change | Behavior | Upstream |
 | --- | --- | --- |
@@ -17,9 +17,10 @@ This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.7
 | [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | With `--s3-directory-lookup`, the VFS can confirm a directory from one matching key. Opening a snapshot avoids listing thousands of sibling domains under a shared directory lock. Full directory reads still list every entry. | Fork only |
 | [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Cancels interrupted directory lookups, attribute reads and waits for cache locks. | Fork only |
 | [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns immediately when the requested byte range is already cached. | Fork only |
+| [S3 file size](https://github.com/ArchiveBox/rclone/commit/2b0c0691f06e585c27d6ba89cc358e97fa44c682) | Synchronizes size updates from S3 reads with concurrent VFS range checks. | Fork only |
 | [Docker build](https://github.com/ArchiveBox/rclone/commit/b856bc3af) | Keeps temporary build cache files outside the source tree. | Fork only |
 
-On two fresh read-only mounts of the same B2 archive, three first reads took 125.50, 117.46 and 37.08 seconds with the retry patch alone. With this build and directory lookup enabled they took 0.54, 0.58 and 0.46 seconds. Each file had the same SHA-256 on both mounts. Results depend on directory size and the provider.
+On two fresh read-only mounts of the same B2 archive, three first reads took 125.50, 117.46 and 37.08 seconds with the retry patch alone. With [v1.76.1-archivebox.1](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.1) and directory lookup enabled they took 0.54, 0.58 and 0.46 seconds. Each file had the same SHA-256 on both mounts. Results depend on directory size and the provider.
 
 The source and Linux binary include all eight upstream changes. PR links show the latest review status. Directory lookup requires the option below. [Compare the full patch set with upstream](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...main).
 
@@ -29,7 +30,7 @@ Install FUSE 3 and make sure your user can access `/dev/fuse`. These commands in
 
 ```sh
 set -eu
-base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.1
+base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.2
 tmp=$(mktemp -d)
 (
     cd "$tmp"
@@ -45,10 +46,10 @@ archivebox-rclone version
 To build from source with Go 1.26 instead, run the following in a fresh directory.
 
 ```sh
-git clone --depth 1 --branch v1.76.1-archivebox.1 https://github.com/ArchiveBox/rclone.git
+git clone --depth 1 --branch v1.76.1-archivebox.2 https://github.com/ArchiveBox/rclone.git
 cd rclone
 mkdir -p "$HOME/.local/bin"
-go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.1" -o "$HOME/.local/bin/archivebox-rclone" .
+go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.2" -o "$HOME/.local/bin/archivebox-rclone" .
 export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
