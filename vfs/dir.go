@@ -37,10 +37,12 @@ type Dir struct {
 	parent  *Dir     // parent, nil for root
 	path    string
 	entry   fs.Directory
-	lookups map[string]time.Time // individual entry hits, never a complete listing
-	read    time.Time            // time directory entry last read
-	items   map[string]Node      // directory entries - can be empty but not nil
-	virtual map[string]vState    // virtual directory entries - may be nil
+	listing chan struct{}           // full listing in flight
+	pending map[string]*entryLookup // prefix probes in flight, keyed by child name
+	lookups map[string]time.Time    // individual entry hits, never a complete listing
+	read    time.Time               // time directory entry last read
+	items   map[string]Node         // directory entries - can be empty but not nil
+	virtual map[string]vState       // virtual directory entries - may be nil
 
 	modTimeMu sync.Mutex // protects the following - leaf lock: take no other locks while holding it
 	modTime   time.Time
@@ -243,7 +245,7 @@ func (d *Dir) ForgetAll() (hasVirtual bool) {
 	if !hasVirtual {
 		d.read = time.Time{}
 		d.items = make(map[string]Node)
-		d.lookups = nil
+		d.lookups, d.pending, d.listing = nil, nil, nil
 		d.cleanupTimer.Stop()
 	} else {
 		d.cleanupTimer.Reset(time.Duration(d.vfs.Opt.DirCacheTime * 2))
@@ -270,7 +272,7 @@ func (d *Dir) invalidateDir(absPath string) {
 	node := d.vfs.root.cachedNode(absPath)
 	if dir, ok := node.(*Dir); ok {
 		dir.mu.Lock()
-		dir.lookups = nil
+		dir.lookups, dir.pending, dir.listing = nil, nil, nil
 		if !dir.read.IsZero() {
 			fs.Debugf(dir.path, "invalidating directory cache")
 			dir.read = time.Time{}
@@ -374,6 +376,7 @@ func (d *Dir) renameTree(dirPath string) {
 		fs.Debugf(d.path, "Renaming to %q", dirPath)
 		delete(d.parent.items, name(d.path))
 		d.path = dirPath
+		d.lookups, d.pending, d.listing = nil, nil, nil
 		d.parent.items[name(d.path)] = d
 		d.entry = fs.NewDirCopy(d.vfs.ctx, d.entry).SetRemote(dirPath)
 	}
@@ -412,7 +415,7 @@ func (d *Dir) rename(newParent *Dir, fsDir fs.Directory) {
 	d.path = fsDir.Remote()
 	newPath := d.path
 	d.read = time.Time{}
-	d.lookups = nil
+	d.lookups, d.pending, d.listing = nil, nil, nil
 	d.mu.Unlock()
 
 	// Rename any remaining items in the tree that we couldn't forget
@@ -451,6 +454,8 @@ func (d *Dir) addObjectContext(ctx context.Context, node Node) error {
 	}
 	leaf := node.Name()
 	delete(d.lookups, leaf)
+	delete(d.pending, leaf)
+	d.listing = nil
 	d.items[leaf] = node
 	if d.virtual == nil {
 		d.virtual = make(map[string]vState)
@@ -516,6 +521,8 @@ func (d *Dir) AddVirtual(leaf string, size int64, isDir bool) {
 func (d *Dir) delObject(leaf string) {
 	d.mu.Lock()
 	delete(d.lookups, leaf)
+	delete(d.pending, leaf)
+	d.listing = nil
 	delete(d.items, leaf)
 	if d.virtual == nil {
 		d.virtual = make(map[string]vState)
@@ -555,6 +562,11 @@ func (d *Dir) _readDirContext(ctx context.Context) error {
 		return nil
 	}
 	entries, err := list.DirSorted(ctx, d.f, false, d.path)
+	return d._applyListing(ctx, entries, err)
+}
+
+// _applyListing publishes a listing with the directory lock held.
+func (d *Dir) _applyListing(ctx context.Context, entries fs.DirEntries, err error) error {
 	// Backend metadata and filter APIs can swallow cancellation errors.
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -622,6 +634,8 @@ func (d *Dir) _deleteVirtual(name string) {
 		return
 	}
 	delete(d.virtual, name)
+	delete(d.pending, name)
+	d.listing = nil
 	d.addVirtual(-1)
 	if len(d.virtual) == 0 {
 		d.virtual = nil
@@ -657,43 +671,37 @@ func (d *Dir) _purgeVirtualContext(ctx context.Context) error {
 				// leave the empty directory marker
 			}
 		case vAddFile:
-			// Delete all virtual file adds that have finished uploading
-			node, ok := d.items[name]
-			if !ok {
-				// if the object has disappeared somehow then remove the virtual
-				d._deleteVirtual(name)
-				continue
-			}
-			f, ok := node.(*File)
-			if !ok {
-				// if the object isn't a file then remove the virtual as it is wrong
-				d._deleteVirtual(name)
-				continue
-			}
-			writing, cachePath, err := f.writingStateContext(ctx)
-			if err != nil {
+			if _, err := d._pendingFile(ctx, name); err != nil {
 				return err
 			}
-			if writing {
-				// if writing in progress then leave virtual
-				continue
-			}
-			if d.vfs.Opt.CacheMode >= vfscommon.CacheModeMinimal {
-				inUse, err := d.vfs.cache.InUseContext(ctx, cachePath)
-				if err != nil {
-					return err
-				}
-				if inUse {
-					// if object in use or dirty then leave virtual
-					continue
-				}
-			}
-			d._deleteVirtual(name)
 		default:
 			d._deleteVirtual(name)
 		}
 	}
 	return nil
+}
+
+// _pendingFile checks the same local state for a single stat and a full
+// refresh. An open writer or queued upload is authoritative even when S3
+// still has the previous version, or no object at all.
+func (d *Dir) _pendingFile(ctx context.Context, name string) (*File, error) {
+	if f, ok := d.items[name].(*File); ok {
+		writing, cachePath, err := f.writingStateContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !writing && d.vfs.Opt.CacheMode >= vfscommon.CacheModeMinimal {
+			writing, err = d.vfs.cache.InUseContext(ctx, cachePath)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if writing {
+			return f, nil
+		}
+	}
+	d._deleteVirtual(name)
+	return nil, nil
 }
 
 // Manage the virtuals in a listing
@@ -769,7 +777,7 @@ func (mv manageVirtuals) end(d *Dir) {
 // update d.items and if dirTree is not nil update each dir in the DirTree below this one and
 // set the last read time - must be called with the lock held
 func (d *Dir) _readDirFromEntries(ctx context.Context, entries fs.DirEntries, dirTree dirtree.DirTree, when time.Time) error {
-	d.lookups = nil
+	d.lookups, d.pending, d.listing = nil, nil, nil
 	mv, err := d._newManageVirtuals(ctx)
 	if err != nil {
 		return err
@@ -934,27 +942,100 @@ func (d *Dir) statMetadata(ctx context.Context, leaf, baseLeaf string) (metaNode
 	return f, nil
 }
 
-// _lookupEntry caches one child without marking the parent listing complete.
-// A full listing is still needed for filters, virtual edits and ambiguous
-// names. Like _readDir, this runs with the parent lock held.
-func (d *Dir) _lookupEntry(ctx context.Context, leaf string) (Node, error) {
-	backend, ok := d.f.(interface {
-		LookupEntry(context.Context, string, bool) (fs.DirEntry, error)
-	})
+type entryLookuper interface {
+	LookupEntry(context.Context, string, bool) (fs.DirEntry, error)
+}
+
+// entryLookup lets callers share one outstanding lookup, including misses.
+// The owner publishes its result before closing done. A canceled owner must
+// never turn a different caller's lookup into a cancellation.
+type entryLookup struct {
+	done  chan struct{}
+	node  Node
+	err   error
+	retry bool
+}
+
+// lookupEntry caches one child without marking the parent listing complete.
+// A nil result and nil error leave ambiguous names to the normal listing.
+func (d *Dir) lookupEntry(ctx context.Context, leaf string) (Node, error) {
+	backend, ok := d.f.(entryLookuper)
 	opt := &d.vfs.Opt
-	if !ok || (d.virtual[leaf] != vOK && d.virtual[leaf] != vAddDir) || opt.CaseInsensitive || opt.BlockNormDupes ||
+	if !ok || opt.CaseInsensitive || opt.BlockNormDupes ||
 		fs.GetConfig(d.vfs.ctx).IgnoreCaseSync || !filter.GetConfig(d.vfs.ctx).InActive() || sanitize.Leaf(leaf) != nil ||
 		(opt.Links && strings.HasSuffix(leaf, fs.LinkSuffix)) {
 		return nil, nil
 	}
+	for {
+		if err := d.mu.LockContext(ctx); err != nil {
+			return nil, err
+		}
+		if _, stale := d._age(time.Now()); !stale || d.virtual[leaf] == vDel {
+			d.mu.Unlock()
+			return nil, nil
+		}
+		if d.virtual[leaf] == vAddFile {
+			file, err := d._pendingFile(ctx, leaf)
+			if file != nil || err != nil {
+				d.mu.Unlock()
+				if err != nil {
+					return nil, err
+				}
+				return file, nil
+			}
+		}
+		if child := d.items[leaf]; child != nil && time.Since(d.lookups[leaf]) < time.Duration(opt.DirCacheTime) {
+			d.mu.Unlock()
+			return child, nil
+		}
+		if probe := d.pending[leaf]; probe != nil {
+			d.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-probe.done:
+				if probe.retry {
+					continue
+				}
+				return probe.node, probe.err
+			}
+		}
+
+		// A remote prefix query can take much longer than a cached stat.
+		// Serialize only identical names, never unrelated children or writes.
+		if d.pending == nil {
+			d.pending = make(map[string]*entryLookup)
+		}
+		probe := &entryLookup{done: make(chan struct{})}
+		d.pending[leaf] = probe
+		remote := path.Join(d.path, leaf)
+		d.mu.Unlock()
+
+		entry, err := backend.LookupEntry(ctx, remote, opt.Links)
+		d.mu.Lock()
+		// A local edit, refresh, rename or invalidation drops the probe.
+		// Never publish an older remote answer over newer directory state.
+		current := d.pending[leaf] == probe
+		if current {
+			delete(d.pending, leaf)
+		}
+		probe.retry = !current || ctx.Err() != nil
+		if !probe.retry {
+			probe.node, probe.err = d._cacheEntry(ctx, leaf, entry, err)
+			probe.retry = ctx.Err() != nil
+		}
+		close(probe.done)
+		d.mu.Unlock()
+		if !probe.retry {
+			return probe.node, probe.err
+		}
+	}
+}
+
+// _cacheEntry publishes a completed probe with the parent lock held.
+func (d *Dir) _cacheEntry(ctx context.Context, leaf string, entry fs.DirEntry, err error) (Node, error) {
+	opt := &d.vfs.Opt
 	child := d.items[leaf]
-	if child != nil && time.Since(d.lookups[leaf]) < time.Duration(opt.DirCacheTime) {
-		return child, nil
-	}
-	entry, err := backend.LookupEntry(ctx, path.Join(d.path, leaf), opt.Links)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
 	if err == fs.ErrorObjectNotFound || err == fs.ErrorDirNotFound {
 		// An empty virtual directory can still be waiting for its first upload.
 		// Preserve normalization and metadata lookups for ambiguous misses.
@@ -1005,14 +1086,11 @@ func (d *Dir) _lookupEntry(ctx context.Context, leaf string) (Node, error) {
 // returns a custom error if directory on a case-insensitive file system
 // contains files with names that differ only by case.
 func (d *Dir) stat(ctx context.Context, leaf string) (Node, error) {
+	if node, err := d.lookupEntry(ctx, leaf); node != nil || err != nil {
+		return node, err
+	}
 	if err := d.mu.LockContext(ctx); err != nil {
 		return nil, err
-	}
-	if _, stale := d._age(time.Now()); stale {
-		if node, err := d._lookupEntry(ctx, leaf); node != nil || err != nil {
-			d.mu.Unlock()
-			return node, err
-		}
 	}
 	err := d._readDirContext(ctx)
 	if err != nil {
@@ -1160,11 +1238,43 @@ func (d *Dir) StatContext(request context.Context, name string) (Node, error) {
 	return d.stat(ctx, name)
 }
 
+// _listForReadDir is called with d.mu held and returns with it held.
+// Backends that can resolve a single name need not block those lookups
+// while a multi-page directory listing is in progress.
+func (d *Dir) _listForReadDir() error {
+	if _, ok := d.f.(entryLookuper); !ok {
+		return d._readDir()
+	}
+	if _, stale := d._age(time.Now()); !stale {
+		return nil
+	}
+	if done := d.listing; done != nil {
+		d.mu.Unlock()
+		<-done
+		d.mu.Lock()
+		return d._readDir()
+	}
+	done := make(chan struct{})
+	d.listing = done
+	dirPath := d.path
+	d.mu.Unlock()
+	entries, err := list.DirSorted(d.vfs.ctx, d.f, false, dirPath)
+	d.mu.Lock()
+	close(done)
+	// Never overwrite a concurrent edit with a stale listing. If a writer
+	// invalidated the listing, reconcile under the original lock protocol.
+	if d.listing != done {
+		return d._readDir()
+	}
+	d.listing = nil
+	return d._applyListing(d.vfs.ctx, entries, err)
+}
+
 // ReadDirAll reads the contents of the directory sorted
 func (d *Dir) ReadDirAll() (items Nodes, err error) {
 	// fs.Debugf(d.path, "Dir.ReadDirAll")
 	d.mu.Lock()
-	err = d._readDir()
+	err = d._listForReadDir()
 	if err != nil {
 		fs.Debugf(d.path, "Dir.ReadDirAll error: %v", err)
 		d.mu.Unlock()

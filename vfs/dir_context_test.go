@@ -236,3 +236,97 @@ func TestDirStatCanceledListingDoesNotRefreshCache(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "preserved", string(contents))
 }
+
+// A stalled S3 prefix must not hold the directory mutex across the network.
+// Suspend this test's real MinIO connection after the first hit is cached.
+func TestDirStatIndependentS3Lookups(t *testing.T) {
+	file, forwarder, _ := fileContextS3(t)
+	dir := file.Dir()
+	dir.vfs.Opt.CaseInsensitive = false
+	dir.ForgetAll()
+	node, err := dir.Stat("file.txt")
+	require.NoError(t, err)
+	file = node.(*File)
+	require.NoError(t, forwarder.Signal(syscall.SIGSTOP))
+	defer func() { _ = forwarder.Signal(syscall.SIGCONT) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pending := make(chan error, 1)
+	go func() {
+		_, err := dir.StatContext(ctx, "missing")
+		pending <- err
+	}()
+	select {
+	case err := <-pending:
+		t.Fatalf("expected a pending remote lookup, got %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	cached, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	got, err := dir.StatContext(cached, "file.txt")
+	require.NoError(t, err)
+	require.Same(t, file, got)
+	// A second waiter for the same name may disconnect independently.
+	wait, disconnect := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer disconnect()
+	_, err = dir.StatContext(wait, "missing")
+	require.ErrorIs(t, err, context.Canceled)
+	select {
+	case err := <-pending:
+		t.Fatalf("a waiter's cancellation interrupted the owner: %v", err)
+	default:
+	}
+	require.NoError(t, forwarder.Signal(syscall.SIGCONT))
+	require.ErrorIs(t, <-pending, ENOENT)
+}
+
+func TestDirStatDuringS3Listing(t *testing.T) {
+	file, forwarder, _ := fileContextS3(t)
+	dir := file.Dir()
+	dir.vfs.Opt.CaseInsensitive = false
+	dir.ForgetAll()
+	want, err := dir.Stat("file.txt")
+	require.NoError(t, err)
+	require.NoError(t, forwarder.Signal(syscall.SIGSTOP))
+	defer func() { _ = forwarder.Signal(syscall.SIGCONT) }()
+	listed := make(chan error, 1)
+	go func() {
+		_, err := dir.ReadDirAll()
+		listed <- err
+	}()
+	select {
+	case err := <-listed:
+		t.Fatalf("listing did not wait for S3: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, err := dir.StatContext(ctx, "file.txt")
+	require.NoError(t, forwarder.Signal(syscall.SIGCONT))
+	require.NoError(t, <-listed)
+	require.NoError(t, err)
+	require.Same(t, want, got)
+}
+
+// A locally created file can stay virtual until writeback. Looking it up
+// should not list the entire bucket merely because its upload is pending.
+func TestDirStatPendingS3Write(t *testing.T) {
+	file, forwarder, _ := fileContextS3(t)
+	dir := file.Dir()
+	dir.vfs.Opt.CaseInsensitive = false
+	dir.ForgetAll()
+	created, err := dir.Create("upload.txt", os.O_CREATE|os.O_WRONLY)
+	require.NoError(t, err)
+	h, err := created.Open(os.O_CREATE | os.O_WRONLY)
+	require.NoError(t, err)
+	_, err = h.Write([]byte("pending"))
+	require.NoError(t, err)
+	require.NoError(t, forwarder.Signal(syscall.SIGSTOP))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, lookupErr := dir.StatContext(ctx, "upload.txt")
+	require.NoError(t, forwarder.Signal(syscall.SIGCONT))
+	require.NoError(t, h.Close())
+	require.NoError(t, lookupErr)
+	require.Same(t, created, got)
+}
