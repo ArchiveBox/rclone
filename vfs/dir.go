@@ -1376,7 +1376,7 @@ func (d *Dir) Rename(oldName, newName string, destDir *Dir) error {
 	var overwritten *File
 	if _, ok := oldNode.(*File); ok {
 		for {
-			node, statErr := destDir.stat(newName)
+			node, statErr := destDir.stat(destDir.vfs.ctx, newName)
 			if statErr == ENOENT || node == oldNode {
 				break
 			}
