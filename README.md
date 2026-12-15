@@ -1,15 +1,27 @@
 # ArchiveBox/rclone
 
-This fork of [rclone v1.75.2](https://github.com/rclone/rclone/releases/tag/v1.75.2) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
+This fork of [rclone v1.76.1](https://github.com/rclone/rclone/releases/tag/v1.76.1) speeds up access to individual snapshots on large S3-compatible archives, including Backblaze B2 through its S3 API.
 
-**Patches in [v1.75.2-archivebox.2](https://github.com/ArchiveBox/rclone/releases/tag/v1.75.2-archivebox.2)**
+**Patches in [v1.76.1-archivebox.1](https://github.com/ArchiveBox/rclone/releases/tag/v1.76.1-archivebox.1)**
 
 | Change | Behavior | Upstream |
 | --- | --- | --- |
+| [#10080](https://github.com/rclone/rclone/pull/10080) | Prevents a file opened during removal from reappearing as a broken entry. | Open |
+| [#10127](https://github.com/rclone/rclone/pull/10127) | Reports premature end of input during chunked reads, including reopens. | Open |
+| [#10207](https://github.com/rclone/rclone/pull/10207) | Speeds up scanning the on-disk VFS cache at startup. | Open |
+| [#10501](https://github.com/rclone/rclone/pull/10501) | Preserves cached writes when file removal fails. | Open |
+| [#10502](https://github.com/rclone/rclone/pull/10502) | Protects renamed files when an old destination handle closes. | Open |
+| [#10503](https://github.com/rclone/rclone/pull/10503) | Stops streaming uploads when the file is removed. | Open |
+| [#10504](https://github.com/rclone/rclone/pull/10504) | Protects renamed files when a streaming destination handle closes. | Open |
+| [#10509](https://github.com/rclone/rclone/pull/10509) | Stops rclone from repeating a retry budget the AWS SDK already exhausted. | Open |
 | [S3 directory lookup](https://github.com/ArchiveBox/rclone/commit/448b767dd9a1f3ca70306857ea496ef223d26506) | With `--s3-directory-lookup`, the VFS can confirm a directory from one matching key. Opening a snapshot avoids listing thousands of sibling domains under a shared directory lock. Full directory reads still list every entry. | Fork only |
-| [S3 retry handling](https://github.com/ArchiveBox/rclone/commit/071991002) | Stops rclone from repeating a retry budget the AWS SDK already exhausted. Enabled automatically. | [#10509](https://github.com/rclone/rclone/pull/10509) open |
+| [FUSE cancellation](https://github.com/ArchiveBox/rclone/commit/b6117626a) | Cancels interrupted directory lookups, attribute reads and waits for cache locks. | Fork only |
+| [Cached ranges](https://github.com/ArchiveBox/rclone/commit/29f7e5950) | Returns immediately when the requested byte range is already cached. | Fork only |
+| [Docker build](https://github.com/ArchiveBox/rclone/commit/b856bc3af) | Keeps temporary build cache files outside the source tree. | Fork only |
 
-On two fresh read-only mounts of the same B2 archive, three first reads took 125.50, 117.46 and 37.08 seconds with the retry patch alone. With directory lookup enabled they took 0.46, 0.62 and 0.55 seconds. Each file had the same SHA-256 on both mounts. Results depend on directory size and the provider.
+On two fresh read-only mounts of the same B2 archive, three first reads took 125.50, 117.46 and 37.08 seconds with the retry patch alone. With this build and directory lookup enabled they took 0.54, 0.58 and 0.46 seconds. Each file had the same SHA-256 on both mounts. Results depend on directory size and the provider.
+
+The source and Linux binary include all eight upstream changes. PR links show the latest review status. Directory lookup requires the option below. [Compare the full patch set with upstream](https://github.com/ArchiveBox/rclone/compare/90b51bb9bccc1df9ab0edb9524b30345315ab00b...main).
 
 **Install on Linux x86-64**
 
@@ -17,7 +29,7 @@ Install FUSE 3 and make sure your user can access `/dev/fuse`. These commands in
 
 ```sh
 set -eu
-base=https://github.com/ArchiveBox/rclone/releases/download/v1.75.2-archivebox.2
+base=https://github.com/ArchiveBox/rclone/releases/download/v1.76.1-archivebox.1
 tmp=$(mktemp -d)
 (
     cd "$tmp"
@@ -33,10 +45,10 @@ archivebox-rclone version
 To build from source with Go 1.26 instead, run the following in a fresh directory.
 
 ```sh
-git clone --depth 1 --branch v1.75.2-archivebox.2 https://github.com/ArchiveBox/rclone.git
+git clone --depth 1 --branch v1.76.1-archivebox.1 https://github.com/ArchiveBox/rclone.git
 cd rclone
 mkdir -p "$HOME/.local/bin"
-go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.75.2-archivebox.2" -o "$HOME/.local/bin/archivebox-rclone" .
+go build -trimpath -ldflags="-X github.com/rclone/rclone/fs.Version=v1.76.1-archivebox.1" -o "$HOME/.local/bin/archivebox-rclone" .
 export PATH="$HOME/.local/bin:$PATH"
 archivebox-rclone version
 ```
@@ -55,17 +67,5 @@ archivebox-rclone mount archive:BUCKET/archive "$HOME/archivebox-mount" \
 In a second terminal, open a known snapshot file and verify its contents. Stop the foreground mount with Ctrl-C. For capture, stop ArchiveBox before switching mounts, remove `--read-only`, and set cache limits for your disk. Follow [Setting Up Storage](https://github.com/ArchiveBox/ArchiveBox/wiki/Setting-Up-Storage#rclone) for container permissions and bind mounts. Mount only the archive at `/data/archive` and keep SQLite local. A managed Docker volume plugin has its own binary. Installing the host CLI leaves that plugin unchanged.
 
 Directory lookup is opt-in. You can also put the pattern in the S3 remote's `directory_lookup` setting. Remove the flag or setting and remount to restore standard listing behavior. Allow pending uploads to finish before unmounting.
-
-**Other upstream work**
-
-As of December 15, 2026, all eight upstream PRs are open. The seven below are separate from this build. None have been merged or closed without merging.
-
-- [#10080](https://github.com/rclone/rclone/pull/10080) prevents removed files from reappearing as broken entries.
-- [#10127](https://github.com/rclone/rclone/pull/10127) reports premature end of input during chunked reads.
-- [#10207](https://github.com/rclone/rclone/pull/10207) speeds up scanning the saved VFS cache at startup.
-- [#10501](https://github.com/rclone/rclone/pull/10501) preserves cached writes when removal fails.
-- [#10502](https://github.com/rclone/rclone/pull/10502) protects renamed files when old destination handles close.
-- [#10503](https://github.com/rclone/rclone/pull/10503) stops streaming uploads after deletion.
-- [#10504](https://github.com/rclone/rclone/pull/10504) protects renamed files when streaming destination handles close.
 
 [Upstream rclone](https://github.com/rclone/rclone) · [Documentation](https://rclone.org/docs/) · [License](COPYING)
