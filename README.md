@@ -11,9 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> &nbsp; · &nbsp;
-  <a href="#mount">Mount</a> &nbsp; · &nbsp;
-  <a href="#patches">Patches</a> &nbsp; · &nbsp;
+  <a href="#install">Install</a> ·
+  <a href="#mount">Mount</a> ·
+  <a href="#patches">Patches</a> ·
   <a href="#benchmarks">Benchmarks</a>
 </p>
 
