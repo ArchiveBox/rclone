@@ -1,0 +1,21 @@
+vfs/vfscache/cache.go
+  s_aede334107d1c1::t_4f967558490810 12,636-671,690-691,719-723,728-733,746,753,756,761-772,775-776,778-780,782,785,804-805,807-809,811-814,844,846-849,860-861,865-875,878,921,960-961
+vfs/vfscache/cache_test.go
+  s_aede334107d1c1::t_cce08acc039483 816-845
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b6e63813e2f63161b15c7d6decc6ee7c90f4978",
+  "prompts": {},
+  "sessions": {
+    "s_aede334107d1c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27305-d3d7-7381-88da-f001ac97ba6c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Nick Sweeting <git@sweeting.me>"
+    }
+  }
+}
