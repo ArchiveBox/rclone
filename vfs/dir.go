@@ -37,7 +37,7 @@ type Dir struct {
 	parent  *Dir     // parent, nil for root
 	path    string
 	entry   fs.Directory
-	lookups map[string]time.Time // individual directory hits, never a complete listing
+	lookups map[string]time.Time // individual entry hits, never a complete listing
 	read    time.Time            // time directory entry last read
 	items   map[string]Node      // directory entries - can be empty but not nil
 	virtual map[string]vState    // virtual directory entries - may be nil
@@ -934,35 +934,34 @@ func (d *Dir) statMetadata(ctx context.Context, leaf, baseLeaf string) (metaNode
 	return f, nil
 }
 
-// A positive lookup can populate one child without marking its siblings
-// absent. Keep the full listing for filters, virtual edits and ambiguous names.
-// Like _readDir, this runs with the parent lock held.
-func (d *Dir) _lookupDir(ctx context.Context, leaf string) (Node, error) {
+// _lookupEntry caches one child without marking the parent listing complete.
+// A full listing is still needed for filters, virtual edits and ambiguous
+// names. Like _readDir, this runs with the parent lock held.
+func (d *Dir) _lookupEntry(ctx context.Context, leaf string) (Node, error) {
 	backend, ok := d.f.(interface {
-		LookupDir(context.Context, string) (fs.Directory, error)
+		LookupEntry(context.Context, string, bool) (fs.DirEntry, error)
 	})
-	if !ok || (d.virtual[leaf] != vOK && d.virtual[leaf] != vAddDir) || d.vfs.Opt.CaseInsensitive || d.vfs.Opt.BlockNormDupes ||
-		!filter.GetConfig(d.vfs.ctx).InActive() || sanitize.Leaf(leaf) != nil {
+	opt := &d.vfs.Opt
+	if !ok || (d.virtual[leaf] != vOK && d.virtual[leaf] != vAddDir) || opt.CaseInsensitive || opt.BlockNormDupes ||
+		fs.GetConfig(d.vfs.ctx).IgnoreCaseSync || !filter.GetConfig(d.vfs.ctx).InActive() || sanitize.Leaf(leaf) != nil ||
+		(opt.Links && strings.HasSuffix(leaf, fs.LinkSuffix)) {
 		return nil, nil
 	}
-	child, isDir := d.items[leaf].(*Dir)
-	if !isDir && d.items[leaf] != nil {
-		return nil, nil
-	}
-	if isDir && time.Since(d.lookups[leaf]) < time.Duration(d.vfs.Opt.DirCacheTime) {
+	child := d.items[leaf]
+	if child != nil && time.Since(d.lookups[leaf]) < time.Duration(opt.DirCacheTime) {
 		return child, nil
 	}
-	entry, err := backend.LookupDir(ctx, path.Join(d.path, leaf))
+	entry, err := backend.LookupEntry(ctx, path.Join(d.path, leaf), opt.Links)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	if err == fs.ErrorDirNotFound {
+	if err == fs.ErrorObjectNotFound || err == fs.ErrorDirNotFound {
 		// An empty virtual directory can still be waiting for its first upload.
 		// Preserve normalization and metadata lookups for ambiguous misses.
-		if isDir && d.virtual[leaf] == vAddDir && !d.f.Features().CanHaveEmptyDirectories {
+		if child != nil && d.virtual[leaf] == vAddDir && !d.f.Features().CanHaveEmptyDirectories {
 			return child, nil
 		}
-		if !isDir && d.vfs.Opt.MetadataExtension == "" && strings.IndexFunc(leaf, func(r rune) bool { return r >= 128 }) < 0 {
+		if child == nil && opt.MetadataExtension == "" && strings.IndexFunc(leaf, func(r rune) bool { return r >= 128 }) < 0 {
 			return nil, ENOENT
 		}
 		return nil, nil
@@ -970,16 +969,33 @@ func (d *Dir) _lookupDir(ctx context.Context, leaf string) (Node, error) {
 	if err != nil || entry == nil {
 		return nil, err
 	}
-	d._deleteVirtual(leaf)
-	if !isDir {
-		child = newDir(ctx, d.vfs, d.f, d, entry)
-		d.items[leaf] = child
+	switch item := entry.(type) {
+	case fs.Directory:
+		if child == nil {
+			child = newDir(ctx, d.vfs, d.f, d, item)
+		} else if !child.IsDir() {
+			return nil, nil
+		}
+	case fs.Object:
+		if child == nil {
+			child = newFile(d, d.path, item, leaf)
+		} else if file, ok := child.(*File); ok {
+			if err := file.setObjectNoUpdateContext(ctx, item); err != nil {
+				return nil, err
+			}
+		} else {
+			return nil, nil
+		}
+	default:
+		return nil, nil
 	}
+	d._deleteVirtual(leaf)
+	d.items[leaf] = child
 	if d.lookups == nil {
 		d.lookups = make(map[string]time.Time)
 	}
 	d.lookups[leaf] = time.Now()
-	d.cleanupTimer.Reset(time.Duration(d.vfs.Opt.DirCacheTime * 2))
+	d.cleanupTimer.Reset(time.Duration(opt.DirCacheTime * 2))
 	return child, nil
 }
 
@@ -993,7 +1009,7 @@ func (d *Dir) stat(ctx context.Context, leaf string) (Node, error) {
 		return nil, err
 	}
 	if _, stale := d._age(time.Now()); stale {
-		if node, err := d._lookupDir(ctx, leaf); node != nil || err != nil {
+		if node, err := d._lookupEntry(ctx, leaf); node != nil || err != nil {
 			d.mu.Unlock()
 			return node, err
 		}

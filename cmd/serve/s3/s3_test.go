@@ -844,7 +844,7 @@ func TestDirectoryLookup(t *testing.T) {
 	fstest.Initialise()
 	ctx := context.Background()
 	root := t.TempDir()
-	for _, file := range []string{"one/file", "two/file", "three/file", "plain", "alias.rclonelink", "two.com/file", "alias-old/file"} {
+	for _, file := range []string{"one/file", "two/file", "three/file", "plain", "alias.rclonelink", "two.com/file", "alias-old/file", "same", "same.rclonelink"} {
 		name := filepath.Join(root, "bucket", "prefix", file)
 		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0700))
 		require.NoError(t, os.WriteFile(name, []byte(file), 0600))
@@ -853,7 +853,10 @@ func TestDirectoryLookup(t *testing.T) {
 	require.NoError(t, err)
 	url, id, secret, server := serveS3(t, local)
 	defer func() { assert.NoError(t, server.Shutdown()) }()
-	remote, err := fs.NewFs(ctx, fmt.Sprintf(":s3,provider=Rclone,endpoint='%s',access_key_id='%s',secret_access_key='%s',directory_lookup='^[a-z]+$':bucket/prefix/", url, id, secret))
+	// Use single-entry pages so the longer sibling sorts onto a different
+	// page from the requested directory or symlink.
+	config := fmt.Sprintf(":s3,provider=Rclone,endpoint='%s',access_key_id='%s',secret_access_key='%s',list_chunk=1", url, id, secret)
+	remote, err := fs.NewFs(ctx, config+":bucket/prefix/")
 	require.NoError(t, err)
 	opt := vfscommon.Opt
 	opt.CaseInsensitive = false
@@ -871,11 +874,12 @@ func TestDirectoryLookup(t *testing.T) {
 	require.NoError(t, err)
 	items, err := dir.ReadDirAll()
 	require.NoError(t, err)
-	require.Len(t, items, 7)
+	require.Len(t, items, 8)
 	dir.ForgetAll()
 	link, err := mount.Stat("alias")
 	require.NoError(t, err)
 	require.True(t, link.(*vfs.File).IsSymlink())
+	require.Equal(t, 1, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
 	dir.ForgetAll()
 	// A longer sibling with this prefix must not turn a miss into a hit.
 	_, err = mount.Stat("th")
@@ -885,10 +889,42 @@ func TestDirectoryLookup(t *testing.T) {
 	file, err := mount.Stat("plain")
 	require.NoError(t, err)
 	require.False(t, file.IsDir())
+	require.Equal(t, int64(len("plain")), file.Size())
+	require.Equal(t, 1, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+	again, err = mount.Stat("plain")
+	require.NoError(t, err)
+	require.Same(t, file, again)
 	dir.ForgetAll()
 	_, err = mount.Stat("missing")
 	require.ErrorIs(t, err, vfs.ENOENT)
 	require.Equal(t, 1, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+
+	// A directory bucket only supports slash-terminated prefixes. Its
+	// normal listing should populate all the siblings, even on a cold stat.
+	bucket, err := fs.NewFs(ctx, config+",directory_bucket=true:bucket/prefix/")
+	require.NoError(t, err)
+	full := vfs.New(ctx, bucket, &opt)
+	defer full.Shutdown()
+	node, err = full.Stat("two")
+	require.NoError(t, err)
+	require.True(t, node.IsDir())
+	require.Equal(t, 6, full.Stats()["metadataCache"].(rc.Params)["dirs"])
+
+	// When both names map to one VFS entry, a direct lookup must agree
+	// with a full listing even if the second match is on a later page.
+	dir.ForgetAll()
+	collision, err := mount.Stat("same")
+	require.NoError(t, err)
+	require.Equal(t, 6, mount.Stats()["metadataCache"].(rc.Params)["dirs"])
+	dir.ForgetAll()
+	_, err = dir.ReadDirAll()
+	require.NoError(t, err)
+	listed, err := mount.Stat("same")
+	require.NoError(t, err)
+	require.Equal(t, listed.(*vfs.File).IsSymlink(), collision.(*vfs.File).IsSymlink())
+	require.Equal(t, listed.Size(), collision.Size())
+
+	dir.ForgetAll()
 	dir.AddVirtual("pending", 0, true)
 	pending, err := mount.Stat("pending")
 	require.NoError(t, err)

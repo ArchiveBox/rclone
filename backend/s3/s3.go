@@ -563,7 +563,7 @@ cheaper egress for data downloaded through the CloudFront network.`,
 			Advanced: true,
 		}, {
 			Name:     "directory_lookup",
-			Help:     "Regular expression for single-key VFS directory lookups on lexically ordered S3 stores",
+			Help:     "Restrict automatic VFS lookups to paths matching this regular expression",
 			Advanced: true,
 		}, {
 			Name:     "directory_markers",
@@ -1984,55 +1984,48 @@ func NewFs(ctx context.Context, name, root string, m configmap.Mapper) (fs.Fs, e
 	return f, nil
 }
 
-// LookupDir probes the first matching key on lexically ordered S3 stores.
-// An exact object and its .rclonelink representation both sort before
-// "name/". Leave files, ambiguous prefixes and collisions to normal listing.
-func (f *Fs) LookupDir(ctx context.Context, remote string) (fs.Directory, error) {
-	if f.directoryLookup == nil || f.rootBucket == "" || f.opt.Versions || f.opt.VersionAt.IsSet() || !f.directoryLookup.MatchString(remote) {
+// LookupEntry returns one visible child for a VFS lookup. A nil entry and
+// nil error leave ambiguous names and unsupported modes to a full listing.
+func (f *Fs) LookupEntry(ctx context.Context, remote string, links bool) (fs.DirEntry, error) {
+	// S3 directory buckets only accept prefixes ending in a slash. The
+	// versioned views also need the regular listing to map object names.
+	if f.rootBucket == "" || f.opt.DirectoryBucket || f.opt.Versions || f.opt.VersionAt.IsSet() ||
+		(f.directoryLookup != nil && !f.directoryLookup.MatchString(remote)) {
 		return nil, nil
 	}
 	bucket, key := f.split(remote)
-	firstKey := func(prefix string) (string, error) {
-		var first string
-		err := f.list(ctx, listOpt{
-			bucket: bucket, directory: prefix, prefix: f.rootDirectory,
-			findFile: true, recurse: true, firstOnly: true, noSkipMarkers: true,
-		}, func(name string, _ *types.Object, _ *string, _ bool) error {
-			first = name
+	var entry fs.DirEntry
+	matched := false
+	// Keep the delimiter so descendants of a directory collapse to one
+	// common prefix. A similarly named sibling, file or symlink can appear
+	// on any page. Only a unique exact match can bypass VFS sorting.
+	err := f.list(ctx, listOpt{
+		bucket: bucket, directory: key, prefix: f.rootDirectory, findFile: true,
+	}, func(name string, object *types.Object, versionID *string, isDir bool) error {
+		if name != remote && !(links && name == remote+fs.LinkSuffix) {
+			return nil
+		}
+		if matched {
+			entry = nil
 			return errEndList
-		})
-		return first, err
-	}
-	first, err := firstKey(key)
+		}
+		matched = true
+		var err error
+		entry, err = f.itemToDirEntry(ctx, name, object, versionID, isDir)
+		return err
+	})
 	if err != nil {
-		return nil, err
-	}
-	if first == "" {
-		return nil, fs.ErrorDirNotFound
-	}
-	if first == remote || first == remote+fs.LinkSuffix {
-		return nil, nil
-	}
-	if !strings.HasPrefix(first, remote+"/") {
-		// A sibling such as site.com.au sorts before site.com/. Check for
-		// a shadowed symlink, then probe the exact directory prefix instead
-		// of falling back to listing every domain under the parent.
-		link, err := firstKey(key + fs.LinkSuffix)
-		if err != nil || link == remote+fs.LinkSuffix {
-			return nil, err
-		}
-		child, err := firstKey(key + "/")
-		if err != nil {
-			return nil, err
-		}
-		if child == "" {
-			return nil, fs.ErrorDirNotFound
-		}
-		if !strings.HasPrefix(child, remote+"/") {
+		// Bucket policies may allow listing the parent but deny a more
+		// specific prefix. Preserve the regular listing in that case.
+		if code := getHTTPStatusCode(err); code == http.StatusForbidden || code == http.StatusBadRequest {
 			return nil, nil
 		}
+		return nil, err
 	}
-	return fs.NewDir(remote, time.Time{}).SetSize(0), nil
+	if !matched {
+		return nil, fs.ErrorObjectNotFound
+	}
+	return entry, nil
 }
 
 // hasChildren reports whether the directory dir contains any objects.
@@ -2516,7 +2509,6 @@ var errEndList = errors.New("end list")
 
 // list options
 type listOpt struct {
-	firstOnly     bool    // only need evidence of one child
 	bucket        string  // bucket to list
 	directory     string  // directory with bucket
 	prefix        string  // prefix to remove from listing
@@ -2568,11 +2560,6 @@ func (f *Fs) list(ctx context.Context, opt listOpt, fn listFn) error {
 		Delimiter: delimiter,
 		Prefix:    &opt.directory,
 		MaxKeys:   &f.opt.ListChunk,
-	}
-	if opt.firstOnly {
-		// Stopping at the first callback still downloads and parses an entire
-		// page. A one-key recursive LIST avoids collapsing an entire subtree.
-		req.MaxKeys = aws.Int32(1)
 	}
 	if opt.restoreStatus {
 		req.OptionalObjectAttributes = []types.OptionalObjectAttributes{types.OptionalObjectAttributesRestoreStatus}
