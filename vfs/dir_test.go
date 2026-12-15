@@ -924,7 +924,7 @@ func TestDirModTimeRace(t *testing.T) {
 	for range 2000 {
 		entries := fs.DirEntries{fs.NewDir("dir", time.Now())}
 		root.mu.Lock()
-		err := root._readDirFromEntries(entries, nil, time.Now())
+		err := root._readDirFromEntries(root.vfs.ctx, entries, nil, time.Now())
 		root.mu.Unlock()
 		require.NoError(t, err)
 	}
