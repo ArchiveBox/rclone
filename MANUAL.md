@@ -8075,7 +8075,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -8562,7 +8562,7 @@ rclone mount remote:path /path/to/mountpoint [flags]
       --debug-fuse                             Debug the FUSE internals - needs -v
       --default-permissions                    Makes kernel enforce access control based on the file mode (not supported on Windows)
       --devname string                         Set the device name - default is remote:path
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --direct-io                              Use Direct IO, disables caching of data
       --file-perms FileMode                    File permissions (default 666)
@@ -9587,7 +9587,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -10075,7 +10075,7 @@ rclone nfsmount remote:path /path/to/mountpoint [flags]
       --debug-fuse                             Debug the FUSE internals - needs -v
       --default-permissions                    Makes kernel enforce access control based on the file mode (not supported on Windows)
       --devname string                         Set the device name - default is remote:path
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --direct-io                              Use Direct IO, disables caching of data
       --file-perms FileMode                    File permissions (default 666)
@@ -10899,7 +10899,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -11376,7 +11376,7 @@ rclone serve dlna remote:path [flags]
 ```
       --addr string                            The ip:port or :port to bind the DLNA http server to (default ":7879")
       --announce-interval Duration             The interval between SSDP announcements (default 12m0s)
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --file-perms FileMode                    File permissions (default 666)
       --gid uint32                             Override the gid field set by the filesystem (not supported on Windows) (default 1000)
@@ -11576,7 +11576,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -12064,7 +12064,7 @@ rclone serve docker [flags]
       --debug-fuse                             Debug the FUSE internals - needs -v
       --default-permissions                    Makes kernel enforce access control based on the file mode (not supported on Windows)
       --devname string                         Set the device name - default is remote:path
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --direct-io                              Use Direct IO, disables caching of data
       --file-perms FileMode                    File permissions (default 666)
@@ -12206,7 +12206,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -12813,7 +12813,7 @@ rclone serve ftp remote:path [flags]
       --addr string                            IPaddress:Port or :Port to bind server to (default "localhost:2121")
       --auth-proxy string                      A program to use to create the backend from the auth
       --cert string                            TLS PEM key (concatenation of certificate and CA certificate)
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --file-perms FileMode                    File permissions (default 666)
       --gid uint32                             Override the gid field set by the filesystem (not supported on Windows) (default 1000)
@@ -13116,7 +13116,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -13726,7 +13726,7 @@ rclone serve http remote:path [flags]
       --baseurl string                         Prefix for URLs - leave blank for root
       --cert string                            TLS PEM key (concatenation of certificate and CA certificate)
       --client-ca string                       Client certificate authority to verify clients with
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --disable-dir-list                       Disable HTML directory list on GET request for a directory
       --disable-zip                            Disable zip download of directories
@@ -13942,7 +13942,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -14418,7 +14418,7 @@ rclone serve nfs remote:path [flags]
 
 ```
       --addr string                            IPaddress:Port or :Port to bind server to
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --file-perms FileMode                    File permissions (default 666)
       --gid uint32                             Override the gid field set by the filesystem (not supported on Windows) (default 1000)
@@ -15529,7 +15529,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -16140,7 +16140,7 @@ rclone serve s3 remote:path [flags]
       --baseurl string                                Prefix for URLs - leave blank for root
       --cert string                                   TLS PEM key (concatenation of certificate and CA certificate)
       --client-ca string                              Client certificate authority to verify clients with
-      --dir-cache-time Duration                       Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                       Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                            Directory permissions (default 777)
       --directory-markers                             List every directory as a directory marker object
       --disable-multipart-streaming                   Buffer multipart uploads in memory instead of streaming them to the backend
@@ -16337,7 +16337,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -16944,7 +16944,7 @@ rclone serve sftp remote:path [flags]
       --addr string                            IPaddress:Port or :Port to bind server to (default "localhost:2022")
       --auth-proxy string                      A program to use to create the backend from the auth
       --authorized-keys string                 Authorized keys file (default "~/.ssh/authorized_keys")
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --file-perms FileMode                    File permissions (default 666)
       --gid uint32                             Override the gid field set by the filesystem (not supported on Windows) (default 1000)
@@ -17324,7 +17324,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -17934,7 +17934,7 @@ rclone serve webdav remote:path [flags]
       --baseurl string                         Prefix for URLs - leave blank for root
       --cert string                            TLS PEM key (concatenation of certificate and CA certificate)
       --client-ca string                       Client certificate authority to verify clients with
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --disable-dir-list                       Disable HTML directory list on GET request for a directory
       --disable-zip                            Disable zip download of directories

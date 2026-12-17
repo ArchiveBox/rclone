@@ -220,7 +220,7 @@ rclone mount \
     --tpslimit 50  \                    # Limit HTTP transactions per second to this. A transaction is roughly defined as an API call;
                                         # its exact meaning will depend on the backend. For HTTP based backends it is an HTTP PUT/GET/POST/etc and its response
     --cache-dir /tmp/rclone/cache       # Directory rclone will use for caching.
-    --dir-cache-time 5m \               # Time to cache directory entries for (default 5m0s)
+    --dir-cache-time 5m \               # Time to cache directory entries for (default 10m0s)
     --vfs-cache-mode writes \           # Cache mode off|minimal|writes|full (default off), writes gives the maximum compatibility like a local disk
     --vfs-cache-max-age 20m \           # Max age of objects in the cache (default 1h0m0s)
     --vfs-cache-max-size 10G \          # Max total size of objects in the cache (default off)

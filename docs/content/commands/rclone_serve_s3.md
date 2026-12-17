@@ -759,7 +759,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -1370,7 +1370,7 @@ rclone serve s3 remote:path [flags]
       --baseurl string                                Prefix for URLs - leave blank for root
       --cert string                                   TLS PEM key (concatenation of certificate and CA certificate)
       --client-ca string                              Client certificate authority to verify clients with
-      --dir-cache-time Duration                       Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                       Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                            Directory permissions (default 777)
       --directory-markers                             List every directory as a directory marker object
       --disable-multipart-streaming                   Buffer multipart uploads in memory instead of streaming them to the backend

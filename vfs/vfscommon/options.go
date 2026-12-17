@@ -27,7 +27,7 @@ var OptionsInfo = fs.Options{{
 	Groups:  "VFS",
 }, {
 	Name:    "dir_cache_time",
-	Default: fs.Duration(5 * 60 * time.Second),
+	Default: fs.Duration(10 * time.Minute),
 	Help:    "Time to cache directory entries for",
 	Groups:  "VFS",
 }, {

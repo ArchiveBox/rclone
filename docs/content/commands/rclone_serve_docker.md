@@ -121,7 +121,7 @@ backend. Changes made through the VFS will appear immediately or
 invalidate the cache.
 
 ```text
-    --dir-cache-time duration   Time to cache directory entries for (default 5m0s)
+    --dir-cache-time duration   Time to cache directory entries for (default 10m0s)
     --poll-interval duration    Time to wait between polling for changes. Must be smaller than dir-cache-time. Only on supported remotes. Set to 0 to disable (default 1m0s)
 ```
 
@@ -609,7 +609,7 @@ rclone serve docker [flags]
       --debug-fuse                             Debug the FUSE internals - needs -v
       --default-permissions                    Makes kernel enforce access control based on the file mode (not supported on Windows)
       --devname string                         Set the device name - default is remote:path
-      --dir-cache-time Duration                Time to cache directory entries for (default 5m0s)
+      --dir-cache-time Duration                Time to cache directory entries for (default 10m0s)
       --dir-perms FileMode                     Directory permissions (default 777)
       --direct-io                              Use Direct IO, disables caching of data
       --file-perms FileMode                    File permissions (default 666)
