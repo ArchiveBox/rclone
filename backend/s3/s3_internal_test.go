@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/cache"
 	"github.com/rclone/rclone/fs/hash"
@@ -928,6 +929,38 @@ func (f *Fs) InternalTest(t *testing.T) {
 }
 
 var _ fstests.InternalTester = (*Fs)(nil)
+
+func TestDirectoryMarkerUploadBody(t *testing.T) {
+	// Cancel before transport so we can inspect the actual PutObject input
+	// without sending anything to an S3 bucket.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	f := &Fs{
+		c:     s3.New(s3.Options{Region: "us-east-1", Credentials: aws.AnonymousCredentials{}}),
+		pacer: fs.NewPacer(ctx, nil),
+	}
+	o := &Object{fs: f, remote: "folder/"}
+	req := &s3.PutObjectInput{Bucket: aws.String("bucket"), Key: aws.String(o.remote), ContentLength: aws.Int64(0)}
+	_, _, _, err := o.uploadSinglepartPutObject(ctx, req, 0, http.NoBody)
+	require.ErrorIs(t, err, context.Canceled)
+
+	request, err := smithyhttp.NewStackRequest().(*smithyhttp.Request).SetStream(req.Body)
+	require.NoError(t, err)
+	require.NoError(t, request.RewindStream())
+	require.Nil(t, request.GetStream())
+
+	// A normal upload must still deliver all bytes without assuming it
+	// can rewind a caller-owned stream.
+	req = &s3.PutObjectInput{Bucket: aws.String("bucket"), Key: aws.String("file"), ContentLength: aws.Int64(4)}
+	_, _, _, err = o.uploadSinglepartPutObject(ctx, req, 4, bytes.NewBufferString("data"))
+	require.ErrorIs(t, err, context.Canceled)
+	request, err = smithyhttp.NewStackRequest().(*smithyhttp.Request).SetStream(req.Body)
+	require.NoError(t, err)
+	data, err := io.ReadAll(request.GetStream())
+	require.NoError(t, err)
+	require.Equal(t, "data", string(data))
+	require.Error(t, request.RewindStream())
+}
 
 func TestBufferForObjectLockMD5(t *testing.T) {
 	content := []byte("object lock body")

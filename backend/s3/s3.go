@@ -3016,8 +3016,7 @@ func (f *Fs) createDirectoryMarker(ctx context.Context, bucket, dir string) erro
 
 		// Upload it if not
 		fs.Debugf(o, "Creating directory marker")
-		content := io.Reader(strings.NewReader(""))
-		err = o.Update(ctx, content, o)
+		err = o.Update(ctx, http.NoBody, o)
 		if err != nil {
 			return fmt.Errorf("creating directory marker failed: %w", err)
 		}
@@ -5078,7 +5077,6 @@ func (o *Object) uploadSinglepartPutObject(ctx context.Context, req *s3.PutObjec
 	if err != nil {
 		return etag, lastModified, nil, err
 	}
-	req.Body = io.NopCloser(in)
 	var options = []func(*s3.Options){}
 	if o.fs.opt.UseUnsignedPayload.Value {
 		options = append(options, s3.WithAPIOptions(
@@ -5086,10 +5084,18 @@ func (o *Object) uploadSinglepartPutObject(ctx context.Context, req *s3.PutObjec
 			v4signer.SwapComputePayloadSHA256ForUnsignedPayloadMiddleware,
 		))
 	}
-	// Can't retry single part uploads as only have an io.Reader
-	options = append(options, func(s3opt *s3.Options) {
-		s3opt.RetryMaxAttempts = 1
-	})
+	// The SDK recognizes http.NoBody as an empty, replayable request.
+	// Wrapping a directory marker in NopCloser hides that identity and
+	// prevents the SDK from using its configured low-level retry budget.
+	if in == http.NoBody {
+		req.Body = http.NoBody
+	} else {
+		// An arbitrary upload stream may already have been consumed.
+		req.Body = io.NopCloser(in)
+		options = append(options, func(s3opt *s3.Options) {
+			s3opt.RetryMaxAttempts = 1
+		})
+	}
 	var resp *s3.PutObjectOutput
 	err = o.fs.pacer.CallNoRetry(func() (bool, error) {
 		resp, err = o.fs.c.PutObject(ctx, req, options...)
